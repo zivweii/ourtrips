@@ -112,3 +112,36 @@ export function tzDiff(tz) {
     return h > 0 ? `比台灣快 ${h} 小時` : `比台灣慢 ${-h} 小時`
   } catch { return '' }
 }
+
+// 某時區的當地時間 → 實際時間點（毫秒）
+function tzOffsetMs(tz, utcMs) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+    .formatToParts(new Date(utcMs)).map((x) => [x.type, x.value]))
+  const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second)
+  return asUtc - utcMs
+}
+export function zonedTime(dateStr, timeStr, tz) {
+  if (!dateStr || !timeStr) return null
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const [hh, mm] = timeStr.split(':').map(Number)
+  const guess = Date.UTC(y, m - 1, d, hh, mm)
+  try {
+    const off = tzOffsetMs(tz, guess)
+    return guess - tzOffsetMs(tz, guess - off)
+  } catch { return guess }
+}
+export function durationText(ms) {
+  if (ms == null || !isFinite(ms) || ms <= 0) return ''
+  const min = Math.round(ms / 60000)
+  const h = Math.floor(min / 60), m = min % 60
+  return h ? (m ? `${h} 小時 ${m} 分` : `${h} 小時`) : `${m} 分`
+}
+export function addDays(dateStr, n) {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const dt = new Date(y, m - 1, d + n)
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
+}
+export function nowHM() {
+  const d = new Date()
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}

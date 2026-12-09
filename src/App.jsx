@@ -8,6 +8,8 @@ import { auth, db, provider } from './firebase.js'
 import { COUNTRIES, byCode } from './countries.js'
 import { fmtRange, tripLength, tripStatus, money, compressImage, getRate, localTime, tzDiff } from './util.js'
 import { Icon } from './icons.jsx'
+import { Splash, Sheet, Confirm } from './ui.jsx'
+import { HomeExtras } from './home.jsx'
 import { parseTripExcel, importTrip, SUBCOLLECTIONS } from './seed.js'
 
 /* ---------- 簡單的網址切換（#/、#/trip/ID、#/settings） ---------- */
@@ -56,10 +58,6 @@ export default function App() {
   if (route[0] === 'settings') return <Settings user={user} />
   if (route[0] === 'trip' && route[1]) return <TripView id={route[1]} tab={route[2] || 'home'} user={user} />
   return <TripList user={user} />
-}
-
-function Splash() {
-  return <div className="center-screen"><div className="spinner" aria-label="載入中" /></div>
 }
 
 /* ---------- 登入 ---------- */
@@ -246,40 +244,6 @@ function TripForm({ trip, user, onClose }) {
   )
 }
 
-function Sheet({ title, onClose, children }) {
-  useEffect(() => {
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => { document.body.style.overflow = prev }
-  }, [])
-  return (
-    <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="sheet-head">
-          <h2>{title}</h2>
-          <button className="icon-btn plain" aria-label="關閉" onClick={onClose}><Icon name="close" /></button>
-        </div>
-        <div className="sheet-body stack gap14">{children}</div>
-      </div>
-    </div>
-  )
-}
-
-function Confirm({ title, message, okText = '確定', danger, onOk, onCancel }) {
-  return (
-    <div className="sheet-backdrop center" onClick={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="dialog" role="alertdialog" aria-modal="true" aria-label={title}>
-        <h2>{title}</h2>
-        <p className="muted">{message}</p>
-        <div className="row gap10">
-          <button className="btn flex1" onClick={onCancel}>取消</button>
-          <button className={`btn flex1 ${danger ? 'danger' : 'primary'}`} onClick={onOk}>{okText}</button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 /* ---------- 單一旅程 ---------- */
 const TABS = [
   { id: 'home', label: '首頁', icon: 'home' },
@@ -376,6 +340,7 @@ function TripHome({ trip, user }) {
     <>
       <TripHeader trip={trip} right={<button className="icon-btn" aria-label="編輯旅程" onClick={() => setEditing(true)}><Icon name="edit" /></button>} />
       <main className="stack">
+        <HomeExtras trip={trip} user={user} />
         {(trip.countries || []).map((code) => <CountryCard key={code} code={code} />)}
 
         {counts && (counts.items || counts.expenses || counts.stays) ? (
@@ -386,7 +351,7 @@ function TripHome({ trip, user }) {
               <div><b>{counts.stays ?? '–'}</b><span>住宿</span></div>
               <div><b>{counts.expenses ?? '–'}</b><span>花費</span></div>
             </div>
-            <p className="small muted">航班、住宿會在階段 2 顯示，行程在階段 3，花費在階段 5。</p>
+            <p className="small muted">每日行程會在階段 3 顯示，詳細記帳在階段 5。</p>
           </section>
         ) : null}
 
@@ -489,7 +454,7 @@ function Settings({ user }) {
           <p className="small">{user.email}</p>
           <button className="btn" onClick={() => signOut(auth)}>登出</button>
         </section>
-        <p className="small muted center-text">我們的旅行・版本 0.1（階段 1）</p>
+        <p className="small muted center-text">我們的旅行・版本 0.2（階段 2）</p>
       </main>
       {importing && <ImportSheet file={importing} user={user} onClose={() => setImporting(null)} />}
       {confirmRemove && (

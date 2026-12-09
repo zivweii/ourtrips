@@ -117,3 +117,51 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid 
 .login-mark.muted-mark { background: var(--soft); color: var(--muted); }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- 階段 2：首頁 ---------- */
+:root { --c1: #1F2937; --c2: #4B5563; --c3: #7C8594; --c4: #A9B0BA; --c5: #D3D7DC; --c6: #E8EAED; }
+@media (prefers-color-scheme: dark) { :root { --c1: #E8EAED; --c2: #BFC4CB; --c3: #959CA6; --c4: #6E7682; --c5: #4B525C; --c6: #353A42; } }
+.seg { display: inline-flex; background: var(--soft); border-radius: 10px; padding: 3px; }
+.seg.wide { display: flex; } .seg.wide button { flex: 1; }
+.seg button { border: 0; background: transparent; border-radius: 8px; padding: 7px 14px; font-size: 13px; color: var(--muted); cursor: pointer; min-height: 34px; }
+.seg button.on { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.flight { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-top: 1px solid var(--line2); padding: 12px 0; cursor: pointer; }
+.flight:first-of-type { border-top: 0; padding-top: 2px; }
+.flight-main { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.ap { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ap.right { align-items: flex-end; text-align: right; }
+.ap b { font-size: 28px; font-weight: 700; letter-spacing: 0.02em; line-height: 1.1; }
+.ap span { font-size: 12px; color: var(--muted); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap em { font-style: normal; font-size: 19px; font-weight: 600; margin-top: 4px; }
+.flight-mid { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.flight-line { display: flex; align-items: center; gap: 4px; color: var(--text); }
+.flight-line i { width: 28px; height: 1px; background: var(--line); display: block; }
+.flight-foot { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 13px; color: var(--text2); }
+.flight-foot span { display: inline-flex; align-items: center; gap: 4px; }
+.add-link { margin-top: 6px; padding-left: 0; color: var(--muted); }
+.stay-name { font-size: 20px; font-weight: 700; }
+.stay-dates { display: flex; align-items: center; justify-content: space-between; margin: 14px 0; }
+.stay-dates > div { display: flex; flex-direction: column; }
+.stay-dates > div.right { align-items: flex-end; }
+.stay-dates span { font-size: 12px; color: var(--muted); }
+.stay-dates b { font-size: 20px; font-weight: 600; }
+.stay-dates em { font-style: normal; font-size: 12px; color: var(--muted); }
+.icon-btn:disabled { opacity: 0.3; }
+.box { border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px 14px; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.box legend { font-size: 13px; font-weight: 600; padding: 0 6px; }
+.w90 { width: 90px; flex: none; } .w110 { width: 118px; flex: none; }
+select { min-height: 46px; padding: 0 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 16px; width: 100%; }
+input[type=time] { min-height: 46px; padding: 0 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 16px; width: 100%; }
+.big-num { font-size: 28px; font-weight: 700; margin: 6px 0 12px; }
+.bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; }
+.bar span { display: block; }
+.legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin-top: 14px; font-size: 13px; }
+.legend div { display: flex; justify-content: space-between; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.today { border-color: var(--accent); }
+.today-row { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line2); font-size: 15px; }
+.today-row:first-of-type { border-top: 0; }
+.today-time { width: 44px; flex: none; font-weight: 600; }
+.today-next { font-weight: 600; }
+.tag.strong { background: var(--accent); color: var(--bg); margin: 0 8px 0 0; }
