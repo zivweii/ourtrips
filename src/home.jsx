@@ -307,7 +307,7 @@ function StayForm({ trip, stay, user, onClose }) {
 }
 
 /* ---------- 花費總覽（詳細記帳在階段 5） ---------- */
-const CATS = [
+export const CATS = [
   { id: 'shopping', label: '購物', color: 'var(--c1)' }, { id: 'food', label: '食', color: 'var(--c2)' },
   { id: 'transport', label: '交通', color: 'var(--c3)' }, { id: 'lodging', label: '住宿', color: 'var(--c4)' },
   { id: 'fun', label: '娛樂', color: 'var(--c5)' }, { id: 'other', label: '其他', color: 'var(--c6)' }
