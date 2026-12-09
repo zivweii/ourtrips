@@ -11,6 +11,7 @@ import { Icon } from './icons.jsx'
 import { Splash, Sheet, Confirm } from './ui.jsx'
 import { HomeExtras } from './home.jsx'
 import { TripPlan } from './plan.jsx'
+import { TripGuide } from './guide.jsx'
 import { parseTripExcel, importTrip, SUBCOLLECTIONS } from './seed.js'
 
 /* ---------- 簡單的網址切換（#/、#/trip/ID、#/settings） ---------- */
@@ -267,7 +268,7 @@ function TripView({ id, tab, user }) {
   const current = TABS.find((t) => t.id === tab) || TABS[0]
   return (
     <div className="page with-nav">
-      {current.id === 'home' ? <TripHome trip={trip} user={user} /> : current.id === 'plan' ? <TripPlan trip={trip} user={user} /> : <ComingSoon trip={trip} tab={current} />}
+      {current.id === 'home' ? <TripHome trip={trip} user={user} /> : current.id === 'plan' ? <TripPlan trip={trip} user={user} /> : current.id === 'guide' ? <TripGuide trip={trip} user={user} /> : <ComingSoon trip={trip} tab={current} />}
       <nav className="bottom-nav" aria-label="主選單">
         {TABS.map((t) => (
           <a key={t.id} href={`#/trip/${id}/${t.id}`} aria-current={t.id === current.id ? 'page' : undefined} className={t.id === current.id ? 'on' : ''}>
@@ -455,7 +456,7 @@ function Settings({ user }) {
           <p className="small">{user.email}</p>
           <button className="btn" onClick={() => signOut(auth)}>登出</button>
         </section>
-        <p className="small muted center-text">我們的旅行・版本 0.3.1（階段 3）</p>
+        <p className="small muted center-text">我們的旅行・版本 0.4（階段 4）</p>
       </main>
       {importing && <ImportSheet file={importing} user={user} onClose={() => setImporting(null)} />}
       {confirmRemove && (
