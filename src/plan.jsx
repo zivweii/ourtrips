@@ -157,7 +157,7 @@ export function TripPlan({ trip, user }) {
 }
 
 /* ---------- 時間軸（可拖拉排序） ---------- */
-function Timeline({ list, trip, country, onEdit, onReorder }) {
+export function Timeline({ list, trip, country, onEdit, onReorder }) {
   const refs = useRef([])
   const [drag, setDrag] = useState(null) // { from, to, dy, heights }
 
