@@ -294,3 +294,17 @@ textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12p
 .stepper button { width: 32px; height: 34px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text); }
 .stepper button:disabled { opacity: 0.3; }
 .stepper span { min-width: 22px; text-align: center; font-weight: 600; font-size: 14px; }
+
+/* ---------- 階段 6：旅行準備 ---------- */
+.quick-add { display: flex; gap: 8px; align-items: center; }
+.quick-add input { flex: 1; min-width: 0; }
+.list-card { padding-top: 6px; padding-bottom: 6px; }
+.row-body { display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: none; border: 0; padding: 4px 0; cursor: pointer; min-height: 40px; justify-content: center; }
+.shop-name { font-size: 15px; }
+.overdue { color: var(--danger); font-weight: 600; }
+.collapse-head { width: 100%; background: none; border: 0; padding: 8px 0; cursor: pointer; color: var(--muted); }
+.progress { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; margin-top: 10px; }
+.progress i { display: block; height: 100%; background: var(--accent); transition: width 0.25s ease; }
+.cat-head { padding: 8px 0 4px; }
+.tpl-card { display: flex; align-items: center; gap: 10px; }
+details summary { cursor: pointer; padding: 6px 0; }

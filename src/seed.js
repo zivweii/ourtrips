@@ -1,7 +1,7 @@
 import { collection, doc, writeBatch, serverTimestamp } from 'firebase/firestore'
 import { db } from './firebase.js'
 
-export const SUBCOLLECTIONS = ['days', 'items', 'stays', 'expenses', 'flights', 'extraCosts']
+export const SUBCOLLECTIONS = ['days', 'items', 'stays', 'expenses', 'flights', 'extraCosts', 'guides', 'shopping', 'todos', 'packing']
 
 export { parseTripExcel } from './excel.js'
 
