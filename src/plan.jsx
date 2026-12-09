@@ -6,6 +6,7 @@ import { Icon } from './icons.jsx'
 import { Sheet, Confirm } from './ui.jsx'
 import { useSub } from './home.jsx'
 import { RouteMap, searchPlace } from './map.jsx'
+import { useBookingLinks, BookingView } from './bookings.jsx'
 import { fmtDate, addDays, daysBetween, todayStr, tripStatus, money } from './util.js'
 
 export const CATEGORIES = [
@@ -64,6 +65,8 @@ export function TripPlan({ trip, user }) {
   const [editTitle, setEditTitle] = useState(false)
   const [locating, setLocating] = useState(false)
   const chipsRef = useRef(null)
+  const links = useBookingLinks(trip.id)
+  const [viewBooking, setViewBooking] = useState(null)
 
   useEffect(() => {
     const el = chipsRef.current?.querySelector('[aria-current="true"]')
@@ -135,7 +138,7 @@ export function TripPlan({ trip, user }) {
 
         {items === null && <p className="small muted">讀取中…</p>}
         {items && list.length === 0 && <div className="card soon small"><p className="muted" style={{ margin: 0 }}>這天還沒有行程，按右上角「+」新增第一站。</p></div>}
-        <Timeline list={list} trip={trip} country={country} onEdit={setEditing} onReorder={reorder} />
+        <Timeline list={list} trip={trip} country={country} onEdit={setEditing} onReorder={reorder} links={links} onBooking={setViewBooking} />
 
         {daySpend.length > 0 && (
           <section className="card row between center-y">
@@ -151,13 +154,14 @@ export function TripPlan({ trip, user }) {
 
       {editing && <ItemForm trip={trip} item={editing} dates={dates} user={user} onClose={() => setEditing(null)} />}
       {editTitle && <DayTitleSheet trip={trip} date={date} dayNo={dayNo} dayDoc={dayDoc} onClose={() => setEditTitle(false)} />}
+      {viewBooking && <BookingView b={viewBooking} onClose={() => setViewBooking(null)} />}
       {locating && <AutoLocate trip={trip} list={missing} onClose={() => setLocating(false)} />}
     </>
   )
 }
 
 /* ---------- 時間軸（可拖拉排序） ---------- */
-export function Timeline({ list, trip, country, onEdit, onReorder }) {
+export function Timeline({ list, trip, country, onEdit, onReorder, links, onBooking }) {
   const refs = useRef([])
   const [drag, setDrag] = useState(null) // { from, to, dy, heights }
 
@@ -219,6 +223,7 @@ export function Timeline({ list, trip, country, onEdit, onReorder }) {
                   <span className="tl-title">{x.title}</span>
                   <span className="tl-sub"><Icon name={cat.icon} size={13} />{[cat.label, x.stay ? `停留 ${x.stay} 分` : '', x.note].filter(Boolean).join('・')}</span>
                 </button>
+                {links?.get(x.id)?.length ? <button className="tl-icon" onClick={() => onBooking(links.get(x.id)[0])} aria-label={`查看 ${x.title} 的預約單`}><Icon name="doc" size={16} /></button> : null}
                 {x.mapUrl || Number.isFinite(x.lat)
                   ? <a className="tl-icon" href={x.mapUrl || `https://www.google.com/maps/search/?api=1&query=${x.lat},${x.lng}`} target="_blank" rel="noopener noreferrer" aria-label={`在 Google 地圖開啟 ${x.title}`}><Icon name="pin" size={16} /></a>
                   : null}

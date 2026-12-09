@@ -5,6 +5,7 @@ import { COUNTRIES, byCode } from './countries.js'
 import { Icon } from './icons.jsx'
 import { Sheet, Confirm } from './ui.jsx'
 import { RouteMap } from './map.jsx'
+import { useBookingLinks, BookingView } from './bookings.jsx'
 import { fmtDate, daysBetween, todayStr, tripStatus, money, zonedTime, durationText, addDays, nowHM } from './util.js'
 
 /* 讀取旅程底下某一類資料，會即時更新 */
@@ -205,6 +206,8 @@ function normStay(s, sorted) {
 
 function StayCard({ trip, stays, user }) {
   const [idx, setIdx] = useState(0)
+  const links = useBookingLinks(trip.id)
+  const [viewBooking, setViewBooking] = useState(null)
   const [editing, setEditing] = useState(null)
   const sorted = useMemo(() => {
     const raw = [...(stays || [])].sort((a, b) => (a.checkIn || a.date || '').localeCompare(b.checkIn || b.date || ''))
@@ -247,6 +250,7 @@ function StayCard({ trip, stays, user }) {
           </div>
           <div className="row gap8">
             <a className="btn small flex1" href={mapHref} target="_blank" rel="noopener noreferrer"><Icon name="pin" size={16} />地圖</a>
+            {links.get(s.id)?.length ? <button className="btn small flex1" onClick={() => setViewBooking(links.get(s.id)[0])}><Icon name="doc" size={16} />預約單</button> : null}
             <button className="btn small flex1" onClick={() => setEditing(s)}><Icon name="edit" size={16} />編輯</button>
           </div>
           {(s.price || s.bookingNo) && (
@@ -256,6 +260,7 @@ function StayCard({ trip, stays, user }) {
       )}
       <button className="btn small ghost add-link" onClick={() => setEditing({ checkIn: s ? s.checkOut : trip.startDate, currency: byCode((trip.countries || [])[0])?.currency || 'JPY' })}><Icon name="plus" size={16} />新增住宿</button>
       {editing && <StayForm trip={trip} stay={editing} user={user} onClose={() => setEditing(null)} />}
+      {viewBooking && <BookingView b={viewBooking} onClose={() => setViewBooking(null)} />}
     </section>
   )
 }

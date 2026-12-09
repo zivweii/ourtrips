@@ -308,3 +308,21 @@ textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12p
 .cat-head { padding: 8px 0 4px; }
 .tpl-card { display: flex; align-items: center; gap: 10px; }
 details summary { cursor: pointer; padding: 6px 0; }
+
+/* ---------- 階段 7：預約單 ---------- */
+.booking-card { display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; font: inherit; color: inherit; padding: 12px; }
+.booking-thumb { width: 60px; height: 60px; border-radius: 10px; object-fit: cover; flex: none; }
+.booking-thumb.empty { background: var(--soft); color: var(--muted); display: flex; align-items: center; justify-content: center; }
+.booking-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.booking-main b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.booking-no { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px; border-radius: 14px; background: var(--soft); }
+.booking-no span { font-size: 12px; color: var(--muted); }
+.booking-no b { font-size: 26px; letter-spacing: 0.06em; word-break: break-all; text-align: center; }
+.booking-photo { border: 0; padding: 0; background: none; cursor: zoom-in; display: block; width: 100%; }
+.booking-photo img { width: 100%; border-radius: 12px; display: block; border: 1px solid var(--line); }
+.photo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.photo-cell { position: relative; aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden; background: var(--soft); }
+.photo-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-cell.add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 1px dashed var(--line); color: var(--muted); font-size: 13px; cursor: pointer; }
+.photo-del { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0,0,0,0.6); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.zoom { overflow: auto; }

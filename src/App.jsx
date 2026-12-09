@@ -13,6 +13,7 @@ import { HomeExtras } from './home.jsx'
 import { TripPlan } from './plan.jsx'
 import { TripGuide } from './guide.jsx'
 import { TripPrep } from './prep.jsx'
+import { TripMore } from './bookings.jsx'
 import { TripMoney } from './money.jsx'
 import { TripShop } from './shop.jsx'
 import { parseTripExcel, importTrip, SUBCOLLECTIONS } from './seed.js'
@@ -271,7 +272,7 @@ function TripView({ id, tab, user }) {
   const current = TABS.find((t) => t.id === tab) || TABS[0]
   return (
     <div className="page with-nav">
-      {current.id === 'home' ? <TripHome trip={trip} user={user} /> : current.id === 'plan' ? <TripPlan trip={trip} user={user} /> : current.id === 'guide' ? <TripGuide trip={trip} user={user} /> : current.id === 'prep' ? <TripPrep trip={trip} user={user} /> : current.id === 'money' ? <TripMoney trip={trip} user={user} /> : current.id === 'shop' ? <TripShop trip={trip} user={user} /> : <ComingSoon trip={trip} tab={current} />}
+      {current.id === 'home' ? <TripHome trip={trip} user={user} /> : current.id === 'plan' ? <TripPlan trip={trip} user={user} /> : current.id === 'guide' ? <TripGuide trip={trip} user={user} /> : current.id === 'prep' ? <TripPrep trip={trip} user={user} /> : current.id === 'more' ? <TripMore trip={trip} user={user} /> : current.id === 'money' ? <TripMoney trip={trip} user={user} /> : current.id === 'shop' ? <TripShop trip={trip} user={user} /> : <ComingSoon trip={trip} tab={current} />}
       <nav className="bottom-nav" aria-label="主選單">
         {TABS.map((t) => (
           <a key={t.id} href={`#/trip/${id}/${t.id}`} aria-current={t.id === current.id ? 'page' : undefined} className={t.id === current.id ? 'on' : ''}>
@@ -458,7 +459,7 @@ function Settings({ user }) {
           <p className="small">{user.email}</p>
           <button className="btn" onClick={() => signOut(auth)}>登出</button>
         </section>
-        <p className="small muted center-text">我們的旅行・版本 0.6（階段 6）</p>
+        <p className="small muted center-text">我們的旅行・版本 0.7（階段 7）</p>
       </main>
       {importing && <ImportSheet file={importing} user={user} onClose={() => setImporting(null)} />}
       {confirmRemove && (
