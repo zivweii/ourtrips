@@ -16,6 +16,17 @@ const P = {
   pin: <><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></>,
   plane: <path d="M2 12h20M13 5l7 7-7 7" />,
   briefcase: <><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M9 7V5h6v2" /></>,
+  camera: <><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></>,
+  food: <><path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10" /><path d="M16 3c-2 1.5-2.5 4-2.5 7h3.5v11" /></>,
+  train: <><rect x="5" y="3" width="14" height="14" rx="3" /><path d="M5 10h14M8 21l2-4M16 21l-2-4" /><circle cx="9" cy="13.5" r=".6" /><circle cx="15" cy="13.5" r=".6" /></>,
+  bed: <><path d="M3 18V7M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5" /><circle cx="7" cy="11" r="1.6" /></>,
+  walk: <><circle cx="13" cy="4" r="2" /><path d="M10 21l2-6 3 3v3M8 12l3-4 4 2 2 3" /></>,
+  bus: <><rect x="4" y="4" width="16" height="13" rx="3" /><path d="M4 11h16M8 21l1.5-4M16 21l-1.5-4" /></>,
+  car: <><path d="M5 16V11l2-5h10l2 5v5z" /><path d="M5 11h14" /><circle cx="8" cy="16" r="1.6" /><circle cx="16" cy="16" r="1.6" /></>,
+  ship: <><path d="M3 17l2 3h14l2-3H3zM6 17V9h12v8M12 9V4" /></>,
+  nav: <path d="M4 11l16-7-7 16-2-7z" />,
+  grip: <><circle cx="9" cy="6" r="1" /><circle cx="15" cy="6" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="9" cy="18" r="1" /><circle cx="15" cy="18" r="1" /></>,
+  search: <><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></>,
   lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>
 }
 

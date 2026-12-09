@@ -4,6 +4,7 @@ import { db } from './firebase.js'
 import { COUNTRIES, byCode } from './countries.js'
 import { Icon } from './icons.jsx'
 import { Sheet, Confirm } from './ui.jsx'
+import { RouteMap } from './map.jsx'
 import { fmtDate, daysBetween, todayStr, tripStatus, money, zonedTime, durationText, addDays, nowHM } from './util.js'
 
 /* 讀取旅程底下某一類資料，會即時更新 */
@@ -23,6 +24,7 @@ export function HomeExtras({ trip, user }) {
   return (
     <>
       <TodayCard trip={trip} items={items} />
+      <OverviewMap trip={trip} items={items} />
       <FlightCard trip={trip} flights={flights} user={user} />
       <StayCard trip={trip} stays={stays} user={user} />
       <SpendCard expenses={expenses} />
@@ -329,6 +331,24 @@ function SpendCard({ expenses }) {
         {by.map((c) => (
           <div key={c.id}><span><i style={{ background: c.color }} />{c.label}</span><b>{money(c.sum, cur)}</b></div>
         ))}
+      </div>
+    </section>
+  )
+}
+
+/* ---------- 全程地圖 ---------- */
+function OverviewMap({ trip, items }) {
+  const pts = (items || []).filter((x) => Number.isFinite(x.lat))
+    .sort((a, b) => `${a.date}${a.time || '99'}`.localeCompare(`${b.date}${b.time || '99'}`))
+  if (!pts.length) return null
+  const points = pts.map((x) => ({ lat: x.lat, lng: x.lng, label: x.day || 1, title: `Day ${x.day || 1}・${x.title}` }))
+  const c = byCode((trip.countries || [])[0])
+  return (
+    <section className="card map-card">
+      <RouteMap groups={[{ points }]} center={c?.center} zoom={c?.zoom} height={190} interactive={false} />
+      <div className="map-foot">
+        <span className="small muted">{new Set(pts.map((x) => x.day)).size} 天・{pts.length} 個地點（數字是第幾天）</span>
+        <a className="btn small ghost" href={`#/trip/${trip.id}/plan`}>看行程<Icon name="chevronRight" size={16} /></a>
       </div>
     </section>
   )

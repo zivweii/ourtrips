@@ -10,6 +10,7 @@ import { fmtRange, tripLength, tripStatus, money, compressImage, getRate, localT
 import { Icon } from './icons.jsx'
 import { Splash, Sheet, Confirm } from './ui.jsx'
 import { HomeExtras } from './home.jsx'
+import { TripPlan } from './plan.jsx'
 import { parseTripExcel, importTrip, SUBCOLLECTIONS } from './seed.js'
 
 /* ---------- 簡單的網址切換（#/、#/trip/ID、#/settings） ---------- */
@@ -266,7 +267,7 @@ function TripView({ id, tab, user }) {
   const current = TABS.find((t) => t.id === tab) || TABS[0]
   return (
     <div className="page with-nav">
-      {current.id === 'home' ? <TripHome trip={trip} user={user} /> : <ComingSoon trip={trip} tab={current} />}
+      {current.id === 'home' ? <TripHome trip={trip} user={user} /> : current.id === 'plan' ? <TripPlan trip={trip} user={user} /> : <ComingSoon trip={trip} tab={current} />}
       <nav className="bottom-nav" aria-label="主選單">
         {TABS.map((t) => (
           <a key={t.id} href={`#/trip/${id}/${t.id}`} aria-current={t.id === current.id ? 'page' : undefined} className={t.id === current.id ? 'on' : ''}>
@@ -351,7 +352,7 @@ function TripHome({ trip, user }) {
               <div><b>{counts.stays ?? '–'}</b><span>住宿</span></div>
               <div><b>{counts.expenses ?? '–'}</b><span>花費</span></div>
             </div>
-            <p className="small muted">每日行程會在階段 3 顯示，詳細記帳在階段 5。</p>
+            <p className="small muted">詳細記帳在階段 5。</p>
           </section>
         ) : null}
 
@@ -454,7 +455,7 @@ function Settings({ user }) {
           <p className="small">{user.email}</p>
           <button className="btn" onClick={() => signOut(auth)}>登出</button>
         </section>
-        <p className="small muted center-text">我們的旅行・版本 0.2（階段 2）</p>
+        <p className="small muted center-text">我們的旅行・版本 0.3（階段 3）</p>
       </main>
       {importing && <ImportSheet file={importing} user={user} onClose={() => setImporting(null)} />}
       {confirmRemove && (
