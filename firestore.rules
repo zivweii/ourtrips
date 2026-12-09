@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function isOwner() { return signedIn() && request.auth.token.email == '__OWNER_EMAIL__'; }
+    function familyDoc() { return /databases/$(database)/documents/config/family; }
+    function isMember() {
+      return isOwner() || (signedIn() && exists(familyDoc()) && request.auth.token.email.lower() in get(familyDoc()).data.emails);
+    }
+
+    // 家人名單：只有家人能看、能改；管理者永遠留在名單上
+    match /config/family {
+      allow read: if isMember();
+      allow create: if isOwner() && request.resource.data.owner == request.auth.token.email;
+      allow update: if isMember() && request.resource.data.owner == resource.data.owner && request.resource.data.emails.hasAll([resource.data.owner]);
+      allow delete: if false;
+    }
+
+    // 旅程和裡面的所有資料：家人都能看、能改
+    match /trips/{tripId} {
+      allow read, write: if isMember();
+      match /{sub}/{docId} {
+        allow read, write: if isMember();
+      }
+    }
+  }
+}

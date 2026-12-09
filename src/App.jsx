@@ -1,0 +1,547 @@
+import { useEffect, useMemo, useState } from 'react'
+import { onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth'
+import {
+  collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy,
+  serverTimestamp, getDocs, writeBatch, arrayUnion, arrayRemove, getCountFromServer
+} from 'firebase/firestore'
+import { auth, db, provider } from './firebase.js'
+import { COUNTRIES, byCode } from './countries.js'
+import { fmtRange, tripLength, tripStatus, money, compressImage, getRate, localTime, tzDiff } from './util.js'
+import { Icon } from './icons.jsx'
+import { parseTripExcel, importTrip, SUBCOLLECTIONS } from './seed.js'
+
+/* ---------- 簡單的網址切換（#/、#/trip/ID、#/settings） ---------- */
+function useRoute() {
+  const [hash, setHash] = useState(location.hash || '#/')
+  useEffect(() => {
+    const on = () => setHash(location.hash || '#/')
+    addEventListener('hashchange', on)
+    return () => removeEventListener('hashchange', on)
+  }, [])
+  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean)
+  return parts
+}
+const go = (path) => { location.hash = path }
+
+/* ---------- 主程式 ---------- */
+export default function App() {
+  const [user, setUser] = useState(undefined)
+  const [access, setAccess] = useState('checking') // checking | ok | denied
+  const route = useRoute()
+
+  useEffect(() => onAuthStateChanged(auth, setUser), [])
+
+  useEffect(() => {
+    if (!user) { setAccess('checking'); return }
+    let cancelled = false
+    ;(async () => {
+      const ref = doc(db, 'config', 'family')
+      try {
+        const snap = await getDoc(ref)
+        // 第一次使用：只有管理者讀得到「還不存在的名單」，於是建立名單
+        if (!snap.exists()) await setDoc(ref, { owner: user.email, emails: [user.email] })
+        if (!cancelled) setAccess('ok')
+      } catch (e) {
+        if (!cancelled) setAccess(e.code === 'permission-denied' ? 'denied' : 'ok')
+      }
+    })()
+    return () => { cancelled = true }
+  }, [user])
+
+  if (user === undefined) return <Splash />
+  if (!user) return <Login />
+  if (access === 'checking') return <Splash />
+  if (access === 'denied') return <NoAccess user={user} />
+
+  if (route[0] === 'settings') return <Settings user={user} />
+  if (route[0] === 'trip' && route[1]) return <TripView id={route[1]} tab={route[2] || 'home'} user={user} />
+  return <TripList user={user} />
+}
+
+function Splash() {
+  return <div className="center-screen"><div className="spinner" aria-label="載入中" /></div>
+}
+
+/* ---------- 登入 ---------- */
+function Login() {
+  const [err, setErr] = useState('')
+  const login = async () => {
+    setErr('')
+    try {
+      await signInWithPopup(auth, provider)
+    } catch (e) {
+      if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') {
+        await signInWithRedirect(auth, provider)
+      } else if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') {
+        setErr('登入沒有成功，請再試一次。')
+      }
+    }
+  }
+  return (
+    <div className="center-screen login">
+      <div className="login-mark"><Icon name="pin" size={34} /></div>
+      <h1>我們的旅行</h1>
+      <p className="muted">家人專用的旅遊記錄</p>
+      <button className="btn primary wide" onClick={login}><Icon name="google" size={18} />用 Google 帳號登入</button>
+      {err && <p className="error">{err}</p>}
+    </div>
+  )
+}
+
+function NoAccess({ user }) {
+  return (
+    <div className="center-screen login">
+      <div className="login-mark muted-mark"><Icon name="lock" size={30} /></div>
+      <h1>沒有權限</h1>
+      <p className="muted">這個帳號（{user.email}）不在家人名單上。<br />請請管理者把你的 Gmail 加進名單。</p>
+      <button className="btn wide" onClick={() => signOut(auth)}>換一個帳號</button>
+    </div>
+  )
+}
+
+/* ---------- 旅程列表 ---------- */
+function useTrips() {
+  const [trips, setTrips] = useState(null)
+  useEffect(() => onSnapshot(query(collection(db, 'trips'), orderBy('startDate', 'desc')),
+    (s) => setTrips(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    () => setTrips([])), [])
+  return trips
+}
+
+function TripList({ user }) {
+  const trips = useTrips()
+  const [editing, setEditing] = useState(null)
+  const groups = useMemo(() => {
+    const g = { ongoing: [], upcoming: [], past: [] }
+    ;(trips || []).forEach((t) => g[tripStatus(t).kind].push(t))
+    g.upcoming.reverse()
+    return g
+  }, [trips])
+
+  return (
+    <div className="page">
+      <header className="topbar">
+        <div>
+          <div className="eyebrow">嗨，{(user.displayName || '').split(' ')[0] || '你好'}</div>
+          <h1>我們的旅行</h1>
+        </div>
+        <div className="row gap8">
+          <button className="icon-btn" aria-label="設定" onClick={() => go('/settings')}><Icon name="gear" /></button>
+          <button className="icon-btn dark" aria-label="新增旅程" onClick={() => setEditing({})}><Icon name="plus" /></button>
+        </div>
+      </header>
+
+      {trips === null && <Splash />}
+      {trips && trips.length === 0 && (
+        <div className="empty">
+          <p>還沒有旅程。</p>
+          <button className="btn primary" onClick={() => setEditing({})}><Icon name="plus" size={16} />新增第一趟旅程</button>
+        </div>
+      )}
+
+      <main className="stack">
+        {groups.ongoing.length > 0 && <TripGroup title="旅途中" list={groups.ongoing} />}
+        {groups.upcoming.length > 0 && <TripGroup title="即將出發" list={groups.upcoming} />}
+        {groups.past.length > 0 && <TripGroup title="已結束" list={groups.past} />}
+      </main>
+
+      {editing && <TripForm trip={editing} user={user} onClose={() => setEditing(null)} />}
+    </div>
+  )
+}
+
+function TripGroup({ title, list }) {
+  return (
+    <section className="stack gap10">
+      <h2 className="section-title">{title}</h2>
+      {list.map((t) => <TripCard key={t.id} trip={t} />)}
+    </section>
+  )
+}
+
+function TripCard({ trip }) {
+  const st = tripStatus(trip)
+  const names = (trip.countries || []).map((c) => byCode(c)?.name).filter(Boolean).join('・')
+  return (
+    <a className="card trip-card" href={`#/trip/${trip.id}`}>
+      {trip.cover ? <img className="trip-cover" src={trip.cover} alt="" /> : <div className="trip-cover placeholder"><Icon name="pin" size={22} /></div>}
+      <div className="trip-card-body">
+        <div className="eyebrow">{names}</div>
+        <div className="trip-name">{trip.name}</div>
+        <div className="small muted">{fmtRange(trip.startDate, trip.endDate)}　{tripLength(trip.startDate, trip.endDate)}</div>
+      </div>
+      <span className={`badge ${st.kind}`}>{st.label}</span>
+    </a>
+  )
+}
+
+/* ---------- 新增 / 編輯旅程 ---------- */
+function TripForm({ trip, user, onClose }) {
+  const isNew = !trip.id
+  const [f, setF] = useState({
+    name: trip.name || '', countries: trip.countries || [], startDate: trip.startDate || '',
+    endDate: trip.endDate || '', travelers: trip.travelers || 3, cover: trip.cover || ''
+  })
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState('')
+  const set = (k, v) => setF((o) => ({ ...o, [k]: v }))
+  const toggleCountry = (code) => set('countries', f.countries.includes(code) ? f.countries.filter((c) => c !== code) : [...f.countries, code])
+
+  const pickCover = async (e) => {
+    const file = e.target.files?.[0]
+    if (file) set('cover', await compressImage(file, 900, 0.7))
+  }
+
+  const save = async () => {
+    if (!f.name.trim()) return setErr('請填旅程名稱')
+    if (!f.countries.length) return setErr('請至少選一個國家')
+    if (!f.startDate) return setErr('請選出發日')
+    const endDate = f.endDate && f.endDate >= f.startDate ? f.endDate : f.startDate
+    setSaving(true)
+    const data = { ...f, name: f.name.trim(), endDate, travelers: Number(f.travelers) || 1, updatedAt: serverTimestamp(), updatedBy: user.email }
+    try {
+      if (isNew) {
+        const ref = await addDoc(collection(db, 'trips'), { ...data, createdAt: serverTimestamp(), createdBy: user.email })
+        onClose()
+        go(`/trip/${ref.id}`)
+      } else {
+        await updateDoc(doc(db, 'trips', trip.id), data)
+        onClose()
+      }
+    } catch {
+      setErr('儲存失敗，請檢查網路後再試一次')
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Sheet title={isNew ? '新增旅程' : '編輯旅程'} onClose={onClose}>
+      <label className="field"><span>旅程名稱</span>
+        <input value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="例如：名古屋 2026 冬天" />
+      </label>
+      <div className="field"><span>國家（可選多個）</span>
+        <div className="chips">
+          {COUNTRIES.map((c) => (
+            <button key={c.code} type="button" className={`chip ${f.countries.includes(c.code) ? 'on' : ''}`} aria-pressed={f.countries.includes(c.code)} onClick={() => toggleCountry(c.code)}>{c.name}</button>
+          ))}
+        </div>
+      </div>
+      <div className="row gap10">
+        <label className="field flex1"><span>出發日</span><input type="date" value={f.startDate} onChange={(e) => set('startDate', e.target.value)} /></label>
+        <label className="field flex1"><span>回程日</span><input type="date" value={f.endDate} min={f.startDate} onChange={(e) => set('endDate', e.target.value)} /></label>
+      </div>
+      <label className="field"><span>人數</span>
+        <input type="number" min="1" max="20" inputMode="numeric" value={f.travelers} onChange={(e) => set('travelers', e.target.value)} />
+      </label>
+      <div className="field"><span>封面照片（可不放）</span>
+        <div className="row gap10 center-y">
+          {f.cover && <img src={f.cover} alt="封面預覽" className="cover-preview" />}
+          <label className="btn small">{f.cover ? '換一張' : '選照片'}<input type="file" accept="image/*" hidden onChange={pickCover} /></label>
+          {f.cover && <button type="button" className="btn small ghost" onClick={() => set('cover', '')}>移除</button>}
+        </div>
+      </div>
+      {err && <p className="error">{err}</p>}
+      <button className="btn primary wide" disabled={saving} onClick={save}>{saving ? '儲存中…' : '儲存'}</button>
+    </Sheet>
+  )
+}
+
+function Sheet({ title, onClose, children }) {
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = prev }
+  }, [])
+  return (
+    <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="sheet-head">
+          <h2>{title}</h2>
+          <button className="icon-btn plain" aria-label="關閉" onClick={onClose}><Icon name="close" /></button>
+        </div>
+        <div className="sheet-body stack gap14">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+function Confirm({ title, message, okText = '確定', danger, onOk, onCancel }) {
+  return (
+    <div className="sheet-backdrop center" onClick={(e) => e.target === e.currentTarget && onCancel()}>
+      <div className="dialog" role="alertdialog" aria-modal="true" aria-label={title}>
+        <h2>{title}</h2>
+        <p className="muted">{message}</p>
+        <div className="row gap10">
+          <button className="btn flex1" onClick={onCancel}>取消</button>
+          <button className={`btn flex1 ${danger ? 'danger' : 'primary'}`} onClick={onOk}>{okText}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* ---------- 單一旅程 ---------- */
+const TABS = [
+  { id: 'home', label: '首頁', icon: 'home' },
+  { id: 'plan', label: '行程', icon: 'calendar', phase: 3 },
+  { id: 'guide', label: '攻略', icon: 'book', phase: 4 },
+  { id: 'shop', label: '購物', icon: 'bag', phase: 5 },
+  { id: 'money', label: '記帳', icon: 'wallet', phase: 5 },
+  { id: 'prep', label: '準備', icon: 'check', phase: 6 },
+  { id: 'more', label: '更多', icon: 'dots', phase: 7 }
+]
+
+function TripView({ id, tab, user }) {
+  const [trip, setTrip] = useState(undefined)
+  useEffect(() => onSnapshot(doc(db, 'trips', id), (s) => setTrip(s.exists() ? { id: s.id, ...s.data() } : null), () => setTrip(null)), [id])
+
+  if (trip === undefined) return <Splash />
+  if (trip === null) return (
+    <div className="center-screen"><p>找不到這趟旅程，可能已被刪除。</p><button className="btn" onClick={() => go('/')}>回旅程列表</button></div>
+  )
+  const current = TABS.find((t) => t.id === tab) || TABS[0]
+  return (
+    <div className="page with-nav">
+      {current.id === 'home' ? <TripHome trip={trip} user={user} /> : <ComingSoon trip={trip} tab={current} />}
+      <nav className="bottom-nav" aria-label="主選單">
+        {TABS.map((t) => (
+          <a key={t.id} href={`#/trip/${id}/${t.id}`} aria-current={t.id === current.id ? 'page' : undefined} className={t.id === current.id ? 'on' : ''}>
+            <Icon name={t.icon} size={22} /><span>{t.label}</span>
+          </a>
+        ))}
+      </nav>
+    </div>
+  )
+}
+
+function ComingSoon({ trip, tab }) {
+  return (
+    <>
+      <TripHeader trip={trip} />
+      <div className="card soon">
+        <Icon name={tab.icon} size={28} />
+        <h2>{tab.label}</h2>
+        <p className="muted">這個功能會在「階段 {tab.phase}」完成。<br />四國的資料已經匯入，到時候會直接顯示。</p>
+      </div>
+    </>
+  )
+}
+
+function TripHeader({ trip, right }) {
+  const st = tripStatus(trip)
+  const names = (trip.countries || []).map((c) => byCode(c)?.name).filter(Boolean).join('・')
+  return (
+    <header className="trip-header">
+      <div className="row between center-y">
+        <a href="#/" className="back"><Icon name="chevronLeft" size={18} />所有旅程</a>
+        <span className={`badge ${st.kind}`}>{st.label}</span>
+      </div>
+      {trip.cover && <img className="hero-cover" src={trip.cover} alt="" />}
+      <div className="eyebrow">{names}</div>
+      <div className="row between center-y">
+        <h1>{trip.name}</h1>
+        {right}
+      </div>
+      <div className="small">{fmtRange(trip.startDate, trip.endDate)}　{tripLength(trip.startDate, trip.endDate)}　{trip.travelers} 人</div>
+    </header>
+  )
+}
+
+function TripHome({ trip, user }) {
+  const [editing, setEditing] = useState(false)
+  const [confirmDel, setConfirmDel] = useState(false)
+  const [counts, setCounts] = useState(null)
+
+  useEffect(() => {
+    let alive = true
+    Promise.all(['items', 'expenses', 'stays'].map((c) => getCountFromServer(collection(db, 'trips', trip.id, c)).then((r) => r.data().count).catch(() => null)))
+      .then((r) => alive && setCounts({ items: r[0], expenses: r[1], stays: r[2] }))
+    return () => { alive = false }
+  }, [trip.id])
+
+  const remove = async () => {
+    for (const sub of SUBCOLLECTIONS) {
+      const snap = await getDocs(collection(db, 'trips', trip.id, sub))
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const b = writeBatch(db)
+        snap.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref))
+        await b.commit()
+      }
+    }
+    await deleteDoc(doc(db, 'trips', trip.id))
+    go('/')
+  }
+
+  return (
+    <>
+      <TripHeader trip={trip} right={<button className="icon-btn" aria-label="編輯旅程" onClick={() => setEditing(true)}><Icon name="edit" /></button>} />
+      <main className="stack">
+        {(trip.countries || []).map((code) => <CountryCard key={code} code={code} />)}
+
+        {counts && (counts.items || counts.expenses || counts.stays) ? (
+          <section className="card">
+            <h2 className="card-title">已匯入的資料</h2>
+            <div className="stat-row">
+              <div><b>{counts.items ?? '–'}</b><span>行程</span></div>
+              <div><b>{counts.stays ?? '–'}</b><span>住宿</span></div>
+              <div><b>{counts.expenses ?? '–'}</b><span>花費</span></div>
+            </div>
+            <p className="small muted">航班、住宿會在階段 2 顯示，行程在階段 3，花費在階段 5。</p>
+          </section>
+        ) : null}
+
+        <button className="btn ghost danger-text" onClick={() => setConfirmDel(true)}><Icon name="trash" size={16} />刪除這趟旅程</button>
+      </main>
+      {editing && <TripForm trip={trip} user={user} onClose={() => setEditing(false)} />}
+      {confirmDel && (
+        <Confirm title="刪除旅程？" danger okText="刪除"
+          message={`「${trip.name}」和裡面所有的行程、花費都會刪掉，全家人都看不到，而且無法復原。`}
+          onOk={remove} onCancel={() => setConfirmDel(false)} />
+      )}
+    </>
+  )
+}
+
+function CountryCard({ code }) {
+  const c = byCode(code)
+  const [rate, setRate] = useState(undefined)
+  const [, tick] = useState(0)
+  useEffect(() => { if (c) getRate(c.currency, 'TWD').then(setRate) }, [code])
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 30000); return () => clearInterval(t) }, [])
+  if (!c) return null
+  const sample = c.currency === 'JPY' || c.currency === 'KRW' || c.currency === 'VND' || c.currency === 'IDR' ? (c.currency === 'JPY' ? 1000 : c.currency === 'KRW' ? 10000 : 100000) : 100
+  return (
+    <section className="card">
+      <div className="row between center-y">
+        <h2 className="card-title">{c.name}</h2>
+        <span className="small muted">當地 {localTime(c.tz)}</span>
+      </div>
+      <dl className="info-list">
+        <div><dt>貨幣</dt><dd>{c.currencyName}（{c.currency}）</dd></div>
+        {c.currency !== 'TWD' && (
+          <div><dt>匯率</dt><dd>{rate === undefined ? '讀取中…' : rate ? `${money(sample, c.currency)} ≈ ${money(sample * rate, 'TWD')}` : '暫時抓不到，連上網路後會自動更新'}</dd></div>
+        )}
+        <div><dt>時差</dt><dd>{tzDiff(c.tz)}{c.tzNote ? `（${c.tzNote}）` : ''}</dd></div>
+        <div><dt>緊急電話</dt><dd>{c.emergency}</dd></div>
+        <div><dt>交通卡</dt><dd>{c.transit.join('、')}</dd></div>
+      </dl>
+    </section>
+  )
+}
+
+/* ---------- 設定：家人名單、匯入資料 ---------- */
+function Settings({ user }) {
+  const [fam, setFam] = useState(null)
+  const [email, setEmail] = useState('')
+  const [msg, setMsg] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(null)
+  const ref = doc(db, 'config', 'family')
+  useEffect(() => onSnapshot(ref, (s) => setFam(s.data() || { emails: [] })), [])
+
+  const add = async () => {
+    const e = email.trim().toLowerCase()
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return setMsg('Email 格式不對')
+    await updateDoc(ref, { emails: arrayUnion(e) })
+    setEmail('')
+    setMsg(`已加入 ${e}，對方現在可以登入了`)
+  }
+  const remove = async (e) => {
+    await updateDoc(ref, { emails: arrayRemove(e) })
+    setConfirmRemove(null)
+  }
+  return (
+    <div className="page">
+      <header className="topbar">
+        <div>
+          <a href="#/" className="back"><Icon name="chevronLeft" size={18} />所有旅程</a>
+          <h1>設定</h1>
+        </div>
+      </header>
+      <main className="stack">
+        <section className="card">
+          <h2 className="card-title">家人名單</h2>
+          <p className="small muted">只有名單上的 Gmail 能登入。</p>
+          <ul className="member-list">
+            {(fam?.emails || []).map((e) => (
+              <li key={e}>
+                <span className="avatar">{e[0].toUpperCase()}</span>
+                <span className="flex1 ellipsis">{e}{e === fam?.owner && <span className="tag">管理者</span>}{e === user.email && <span className="tag">你</span>}</span>
+                {e !== fam?.owner && <button className="icon-btn plain" aria-label={`移除 ${e}`} onClick={() => setConfirmRemove(e)}><Icon name="close" size={18} /></button>}
+              </li>
+            ))}
+          </ul>
+          <div className="row gap8">
+            <input className="flex1" type="email" inputMode="email" autoCapitalize="none" placeholder="家人的 Gmail" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="家人的 Gmail" />
+            <button className="btn primary" onClick={add}>加入</button>
+          </div>
+          {msg && <p className="small">{msg}</p>}
+        </section>
+
+        <section className="card">
+          <h2 className="card-title">匯入 Excel</h2>
+          <p className="small muted">選一個「行程表＋消費紀錄」格式的 Excel（例如 2026高松.xlsx），會變成一趟新旅程。</p>
+          <label className="btn">選擇 Excel 檔<input type="file" accept=".xlsx,.xls" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setImporting(f); e.target.value = '' }} /></label>
+        </section>
+
+        <section className="card">
+          <h2 className="card-title">帳號</h2>
+          <p className="small">{user.email}</p>
+          <button className="btn" onClick={() => signOut(auth)}>登出</button>
+        </section>
+        <p className="small muted center-text">我們的旅行・版本 0.1（階段 1）</p>
+      </main>
+      {importing && <ImportSheet file={importing} user={user} onClose={() => setImporting(null)} />}
+      {confirmRemove && (
+        <Confirm title="移除家人？" danger okText="移除" message={`${confirmRemove} 之後就不能登入了。資料不會被刪除。`}
+          onOk={() => remove(confirmRemove)} onCancel={() => setConfirmRemove(null)} />
+      )}
+    </div>
+  )
+}
+
+function ImportSheet({ file, user, onClose }) {
+  const [parsed, setParsed] = useState(null)
+  const [err, setErr] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [meta, setMeta] = useState({ name: file.name.replace(/\.xlsx?$/i, ''), countries: ['JP'], travelers: 3 })
+  useEffect(() => { parseTripExcel(file).then(setParsed).catch((e) => setErr(e.message || '讀不懂這個檔案')) }, [file])
+  const toggle = (code) => setMeta((m) => ({ ...m, countries: m.countries.includes(code) ? m.countries.filter((c) => c !== code) : [...m.countries, code] }))
+  const run = async () => {
+    if (!meta.name.trim() || !meta.countries.length) return setErr('請填旅程名稱並選國家')
+    setSaving(true)
+    try {
+      const id = await importTrip(parsed, { ...meta, name: meta.name.trim(), travelers: Number(meta.travelers) || 1 }, user.email)
+      onClose()
+      go(`/trip/${id}`)
+    } catch {
+      setErr('匯入失敗，請檢查網路後再試一次')
+      setSaving(false)
+    }
+  }
+  return (
+    <Sheet title="匯入 Excel" onClose={onClose}>
+      {!parsed && !err && <Splash />}
+      {parsed && (
+        <>
+          <div className="card">
+            <div className="small muted">{file.name}</div>
+            <div style={{ fontWeight: 600, margin: '4px 0 8px' }}>{fmtRange(parsed.startDate, parsed.endDate)}　{parsed.days.length} 天</div>
+            <div className="stat-row">
+              <div><b>{parsed.items.length}</b><span>行程</span></div>
+              <div><b>{parsed.stays.length}</b><span>住宿</span></div>
+              <div><b>{parsed.expenses.length}</b><span>花費</span></div>
+            </div>
+          </div>
+          <label className="field"><span>旅程名稱</span><input value={meta.name} onChange={(e) => setMeta({ ...meta, name: e.target.value })} /></label>
+          <div className="field"><span>國家</span>
+            <div className="chips">{COUNTRIES.map((c) => <button key={c.code} type="button" className={`chip ${meta.countries.includes(c.code) ? 'on' : ''}`} aria-pressed={meta.countries.includes(c.code)} onClick={() => toggle(c.code)}>{c.name}</button>)}</div>
+          </div>
+          <label className="field"><span>人數</span><input type="number" min="1" inputMode="numeric" value={meta.travelers} onChange={(e) => setMeta({ ...meta, travelers: e.target.value })} /></label>
+        </>
+      )}
+      {err && <p className="error">{err}</p>}
+      {parsed && <button className="btn primary wide" disabled={saving} onClick={run}>{saving ? '匯入中…' : '匯入'}</button>}
+    </Sheet>
+  )
+}
