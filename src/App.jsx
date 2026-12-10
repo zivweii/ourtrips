@@ -17,6 +17,7 @@ import { TripMore } from './bookings.jsx'
 import { PrintView } from './extras.jsx'
 import { TripMoney } from './money.jsx'
 import { TripShop } from './shop.jsx'
+import { saveFamilyPeople } from './family.js'
 import { importTrip, SUBCOLLECTIONS, shiftParsed, findOutside, shiftTripDates, daysBetween } from './seed.js'
 import { readTripFiles, ACCEPT } from './fileimport.js'
 import { useCount, friendly, DAILY_LIMIT } from './ai.jsx'
@@ -525,7 +526,12 @@ function Settings({ user }) {
   const [msg, setMsg] = useState('')
   const [importing, setImporting] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(null)
+  const [pname, setPname] = useState('')
   const ref = doc(db, 'config', 'family')
+  const people = fam?.people || []
+  const addPerson = async () => { const v = pname.trim(); if (v && !people.includes(v)) await saveFamilyPeople([...people, v]); setPname('') }
+  const removePerson = (x) => saveFamilyPeople(people.filter((y) => y !== x))
+  const movePerson = (i, d) => { const a = [...people]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; saveFamilyPeople(a) }
   useEffect(() => onSnapshot(ref, (s) => setFam(s.data() || { emails: [] })), [])
 
   const add = async () => {
@@ -568,6 +574,23 @@ function Settings({ user }) {
         </section>
 
         <section className="card">
+          <h2 className="card-title">家庭成員</h2>
+          <p className="small muted">設定一次，每趟旅程都會自動帶入，記帳時選「誰付的」、待辦分配給誰、每人的行李清單都會用到。用暱稱就可以。</p>
+          <div className="chips">{people.map((x, i) => (
+            <span key={x} className="chip on removable">
+              {i > 0 && <button aria-label={`${x} 往前`} onClick={() => movePerson(i, -1)}><Icon name="chevronLeft" size={14} /></button>}
+              {x}
+              <button aria-label={`移除 ${x}`} onClick={() => removePerson(x)}><Icon name="close" size={14} /></button>
+            </span>
+          ))}</div>
+          <div className="row gap8">
+            <input className="flex1" value={pname} onChange={(e) => setPname(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addPerson()} placeholder="例如：爸爸" aria-label="新增家庭成員" />
+            <button className="btn primary" onClick={addPerson}>加入</button>
+          </div>
+          <p className="small muted" style={{ margin: 0 }}>某一趟有人沒去或多帶朋友，可以在那趟的「記帳」齒輪裡調整，不影響這裡。</p>
+        </section>
+
+        <section className="card">
           <h2 className="card-title">匯入檔案</h2>
           <p className="small muted">可以選 Excel、PDF、照片或截圖、Word、文字檔，也可以一次選多個（例如好幾張訂房截圖）。「行程表＋消費紀錄」格式的 Excel 會直接讀；其他檔案由 AI 讀取整理，匯入前會先給你看。</p>
           <label className="btn">選擇檔案<input type="file" accept={ACCEPT} multiple hidden onChange={(e) => { const fs = [...(e.target.files || [])]; if (fs.length) setImporting(fs); e.target.value = '' }} /></label>
@@ -578,7 +601,7 @@ function Settings({ user }) {
           <p className="small">{user.email}</p>
           <button className="btn" onClick={() => signOut(auth)}>登出</button>
         </section>
-        <p className="small muted center-text">我們的旅行・版本 1.4.2</p>
+        <p className="small muted center-text">我們的旅行・版本 1.5</p>
       </main>
       {importing && <ImportSheet files={importing} user={user} onClose={() => setImporting(null)} />}
       {confirmRemove && (

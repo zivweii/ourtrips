@@ -1,3 +1,4 @@
+import { useFamilyPeople, tripPeople } from './family.js'
 import { useEffect, useMemo, useState } from 'react'
 import { collection, doc, addDoc, updateDoc, deleteDoc, writeBatch, onSnapshot, serverTimestamp } from 'firebase/firestore'
 import { db } from './firebase.js'
@@ -20,7 +21,8 @@ export function TripPrep({ trip, user }) {
   const pick = (t) => { setTab(t); try { sessionStorage.setItem(`prep_${trip.id}`, t) } catch { /* 忽略 */ } }
   const todos = useSub(trip.id, 'todos')
   const packing = useSub(trip.id, 'packing')
-  const people = trip.people || []
+  const fam = useFamilyPeople()
+  const people = tripPeople(trip, fam)
   return (
     <>
       <header className="topbar" style={{ paddingBottom: 8 }}>
@@ -156,7 +158,7 @@ function Packing({ trip, packing, people, user }) {
       <div className="chips scroll">
         {['all', ...owners].map((o) => <button key={o} className={`chip ${owner === o ? 'on' : ''}`} aria-pressed={owner === o} onClick={() => pickOwner(o)}>{o === 'all' ? '全部' : o}</button>)}
       </div>
-      {people.length === 0 && <p className="small muted" style={{ margin: 0 }}>想每人各一份？到「記帳」右上角齒輪的「成員」加入家人，這裡就會出現每個人的分頁。</p>}
+      {people.length === 0 && <p className="small muted" style={{ margin: 0 }}>想每人各一份？到首頁右上角齒輪「設定」的「家庭成員」加入家人，這裡就會出現每個人的分頁。</p>}
 
       {shown.length > 0 && (
         <section className="card">

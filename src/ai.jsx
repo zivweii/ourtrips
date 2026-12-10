@@ -1,3 +1,4 @@
+import { useFamilyPeople, tripPeople } from './family.js'
 import { useState } from 'react'
 import { getAI, getGenerativeModel, GoogleAIBackend, Schema } from 'firebase/ai'
 import { collection, addDoc, writeBatch, doc, serverTimestamp } from 'firebase/firestore'
@@ -289,7 +290,8 @@ const packSchema = S.object({ properties: { items: S.array({ items: S.object({ p
 
 function PackAdvice({ trip, user, onClose }) {
   const packing = useSub(trip.id, 'packing')
-  const people = trip.people || []
+  const fam = useFamilyPeople()
+  const people = tripPeople(trip, fam)
   const [extra, setExtra] = useState('')
   const [list, setList] = useState(null)
   const [pick, setPick] = useState({})

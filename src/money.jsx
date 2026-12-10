@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useFamilyPeople, tripPeople, saveFamilyPeople } from './family.js'
+import { useMemo, useState, useEffect } from 'react'
 import { collection, doc, addDoc, updateDoc, deleteDoc, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { db } from './firebase.js'
 import { byCode } from './countries.js'
@@ -20,7 +21,8 @@ export function TripMoney({ trip, user }) {
   const [settings, setSettings] = useState(false)
   const [view, setView] = useState('cat')
   const [filter, setFilter] = useState('')
-  const people = trip.people || []
+  const fam = useFamilyPeople()
+  const people = tripPeople(trip, fam)
   const baseCur = rates.curs[0] || 'TWD'
   const includeExtra = trip.includeExtra !== false
 
@@ -142,7 +144,8 @@ export function ExpenseForm({ trip, e, rates, user, onClose }) {
   const isNew = !e.id
   const n = Math.max(1, daysBetween(trip.startDate, trip.endDate || trip.startDate) + 1)
   const dates = Array.from({ length: n }, (_, i) => addDays(trip.startDate, i))
-  const people = trip.people || []
+  const fam = useFamilyPeople()
+  const people = tripPeople(trip, fam)
   const cards = trip.cards || []
   const [f, setF] = useState({ title: '', amount: '', currency: rates.curs[0] || 'TWD', category: 'food', method: 'cash', cardName: '', paidBy: '', date: dates[0], note: '', photo: '', ...e })
   const [confirmDel, setConfirmDel] = useState(false)
@@ -174,7 +177,7 @@ export function ExpenseForm({ trip, e, rates, user, onClose }) {
       </div>
       <div className="field"><span>誰付的</span>
         {people.length === 0
-          ? <p className="small muted" style={{ margin: 0 }}>到記帳頁右上角齒輪「設定」加入成員，就能選誰付的。</p>
+          ? <p className="small muted" style={{ margin: 0 }}>到首頁右上角齒輪「設定」的「家庭成員」加入家人，就能選誰付的。</p>
           : <div className="chips">{people.map((p) => <button key={p} type="button" className={`chip ${f.paidBy === p ? 'on' : ''}`} aria-pressed={f.paidBy === p} onClick={() => set('paidBy', f.paidBy === p ? '' : p)}>{p}</button>)}</div>}
       </div>
       <div className="field"><span>付款方式</span>
@@ -205,26 +208,41 @@ export function ExpenseForm({ trip, e, rates, user, onClose }) {
 
 /* ---------- 記帳設定：成員、卡片、分帳 ---------- */
 function MoneySettings({ trip, user, expenses, onClose }) {
-  const [people, setPeople] = useState(trip.people || [])
+  const fam = useFamilyPeople()
+  const own = Array.isArray(trip.people) && trip.people.length ? trip.people : null
+  const [people, setPeople] = useState(own || fam)            // 這趟同行的人
+  const [extra, setExtra] = useState((own || []).filter((x) => !fam.includes(x))) // 這趟額外的人（例如朋友）
+  useEffect(() => { if (!own) setPeople(fam) }, [fam.join('|')])
   const [cards, setCards] = useState(trip.cards || [])
   const [split, setSplit] = useState(!!trip.splitEnabled)
-  const [splitWith, setSplitWith] = useState(trip.splitWith || trip.people || [])
+  const [splitWith, setSplitWith] = useState(trip.splitWith || own || fam)
   const [incl, setIncl] = useState(trip.includeExtra !== false)
   const [p, setP] = useState('')
   const [c, setC] = useState('')
+  const allNames = [...new Set([...fam, ...extra, ...people])]
+  const sameAsFam = fam.length > 0 && people.length === fam.length && fam.every((x) => people.includes(x))
+  const toggleP = (x) => { if (people.includes(x)) setPeople(people.filter((y) => y !== x)); else { setPeople([...people, x]); setSplitWith([...splitWith, x]) } }
+  const makeFamily = async () => { await saveFamilyPeople(people) }
   const save = async () => {
     await updateDoc(doc(db, 'trips', trip.id), {
-      people, cards, splitEnabled: split, splitWith: splitWith.filter((x) => people.includes(x)), includeExtra: incl, updatedBy: user.email
+      // 跟全家固定成員一樣 → 存成「跟著全家」，之後全家名單改了這趟也會跟著變
+      people: sameAsFam ? null : people, cards, splitEnabled: split, splitWith: splitWith.filter((x) => people.includes(x)), includeExtra: incl, updatedBy: user.email
     })
     onClose()
   }
-  const addP = () => { const v = p.trim(); if (v && !people.includes(v)) { setPeople([...people, v]); setSplitWith([...splitWith, v]) } setP('') }
+  const addP = () => { const v = p.trim(); if (v && !allNames.includes(v)) { setExtra([...extra, v]); setPeople([...people, v]); setSplitWith([...splitWith, v]) } setP('') }
   const addC = () => { const v = c.trim(); if (v && !cards.includes(v)) setCards([...cards, v]); setC('') }
   return (
     <Sheet title="記帳設定" onClose={onClose}>
-      <div className="field"><span>成員（記「誰付的」用）</span>
-        <div className="chips">{people.map((x) => <span key={x} className="chip on removable">{x}<button aria-label={`移除 ${x}`} onClick={() => setPeople(people.filter((y) => y !== x))}><Icon name="close" size={14} /></button></span>)}</div>
-        <div className="row gap8"><input className="flex1" value={p} onChange={(e) => setP(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addP()} placeholder="例如：爸爸" aria-label="新增成員" /><button className="btn" onClick={addP}>加入</button></div>
+      <div className="field"><span>這趟同行的人（點一下取消或加回）</span>
+        {allNames.length === 0
+          ? <p className="small muted" style={{ margin: 0 }}>還沒有全家固定成員，到首頁右上角齒輪「設定」的「家庭成員」加入，以後每趟旅程都會自動帶入。</p>
+          : <div className="chips">{allNames.map((x) => <button key={x} type="button" className={`chip ${people.includes(x) ? 'on' : ''}`} aria-pressed={people.includes(x)} onClick={() => toggleP(x)}>{x}{!fam.includes(x) && <span className="tag">這趟</span>}</button>)}</div>}
+        {fam.length === 0 && people.length > 0 && (
+          <button type="button" className="btn small" onClick={makeFamily}>把「{people.join('、')}」設為全家固定成員</button>
+        )}
+        <div className="row gap8"><input className="flex1" value={p} onChange={(e) => setP(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addP()} placeholder="只有這趟的人，例如：朋友小明" aria-label="新增這趟的成員" /><button className="btn" onClick={addP}>加入</button></div>
+        <span className="small muted">固定的家人請到首頁右上角齒輪「設定」修改。</span>
       </div>
       <div className="field"><span>信用卡暱稱（不要填卡號）</span>
         <div className="chips">{cards.map((x) => <span key={x} className="chip on removable">{x}<button aria-label={`移除 ${x}`} onClick={() => setCards(cards.filter((y) => y !== x))}><Icon name="close" size={14} /></button></span>)}</div>
