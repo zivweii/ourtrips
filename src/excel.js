@@ -22,7 +22,11 @@ export async function parseTripExcel(file) {
 
   const plan = rowsOf('行程表')
   const spend = rowsOf('消費紀錄')
-  if (!plan && !spend) throw new Error('找不到「行程表」或「消費紀錄」工作表')
+  if (!plan && !spend) {
+    const simple = parseSimpleTable(wb, XLSX)
+    if (simple) return simple
+    throw new Error('看不懂這個 Excel 的格式')
+  }
 
   // 日期：行程表第一列
   let dates = []
@@ -100,3 +104,87 @@ export async function parseTripExcel(file) {
   }
 }
 
+
+/* ---------- 簡單表格：一列一站（日期、時間、地點、備註） ---------- */
+const STAY_RE = /民泊|hotel|飯店|酒店|旅館|旅店|民宿|inn|house|hostel|ホテル|旅舘|青旅|住宿/i
+const AIRPORT_RE = /[(（]([A-Z]{3})[)）]/
+const FLIGHT_RE = /([A-Z0-9]{2})\s?(\d{2,4})/
+
+function cellDate(v) {
+  if (v instanceof Date) return ymd(v)
+  if (typeof v === 'string') {
+    const m = v.match(/(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})/)
+    if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`
+  }
+  return ''
+}
+function cellTime(v) {
+  if (v instanceof Date) return `${pad(v.getHours())}:${pad(v.getMinutes())}`
+  if (typeof v === 'number' && v < 1) { const m = Math.round(v * 1440); return `${pad(Math.floor(m / 60))}:${pad(m % 60)}` }
+  if (typeof v === 'string') { const m = v.match(/(\d{1,2}):(\d{2})/); if (m) return `${pad(m[1])}:${m[2]}` }
+  return ''
+}
+const nextDay = (d) => { const [y, m, dd] = d.split('-').map(Number); return ymd(new Date(y, m - 1, dd + 1)) }
+
+function parseSimpleTable(wb, XLSX) {
+  for (const name of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null, blankrows: false })
+    const h = rows.findIndex((r) => r.some((c) => String(c ?? '').trim() === '日期'))
+    if (h < 0) continue
+    const head = rows[h].map((c) => String(c ?? '').trim())
+    const col = (...names) => head.findIndex((c) => names.some((n) => c.includes(n)))
+    const cDate = col('日期'), cTime = col('時間'), cPlace = col('地點', '行程', '景點', '項目', '內容', '活動'), cNote = col('備註', '說明', '筆記')
+    if (cPlace < 0) continue
+    const cAddr = col('地址')
+    const items = []
+    const stayRows = []
+    const flights = []
+    let lastDate = ''
+    for (const r of rows.slice(h + 1)) {
+      const date = cellDate(r[cDate]) || lastDate
+      const title = String(r[cPlace] ?? '').trim()
+      if (!date || !title) continue
+      lastDate = date
+      const time = cTime >= 0 ? cellTime(r[cTime]) : ''
+      const note = cNote >= 0 ? String(r[cNote] ?? '').trim() : ''
+      const addrInNote = (note.match(/地址[:：]\s*([^\n]+)/) || [])[1] || ''
+      const address = (cAddr >= 0 ? String(r[cAddr] ?? '').trim() : '') || addrInNote.trim()
+      if (STAY_RE.test(title) && (address || /電話|地址|官方網站/.test(note) || !time)) {
+        stayRows.push({ date, name: title, address, note: note.replace(/[・\s]*地址[:：][^\n]+/, '').trim() })
+        continue
+      }
+      const ap = title.match(AIRPORT_RE)
+      const fl = note.match(FLIGHT_RE)
+      items.push({ date, time, title, note, mapUrl: null, category: ap ? 'transport' : 'other', _ap: ap ? ap[1] : '', _fl: fl ? `${fl[1]}${fl[2]}` : '', _airline: fl ? note.slice(0, note.indexOf(fl[0])).replace(/[，,\s]+$/, '').trim() : '' })
+    }
+    if (!items.length && !stayRows.length) continue
+    // 航班：有航班號的機場列 = 出發，下一個機場列 = 抵達
+    for (let i = 0; i < items.length; i++) {
+      const a = items[i]
+      if (!a._ap || !a._fl) continue
+      const b = items.slice(i + 1).find((x) => x._ap)
+      if (!b) continue
+      flights.push({ airline: a._airline, flightNo: a._fl, from: a._ap, fromName: a.title.replace(AIRPORT_RE, '').trim(), to: b._ap, toName: b.title.replace(AIRPORT_RE, '').trim(), date: a.date, dep: a.time, arrDate: b.date, arr: b.time, bookingRef: '', status: 'confirmed' })
+    }
+    // 住宿：連續幾晚同一間合併
+    const stays = []
+    for (const s of stayRows.sort((x, y) => x.date.localeCompare(y.date))) {
+      const last = stays[stays.length - 1]
+      if (last && last.name === s.name && last.checkOut === s.date) last.checkOut = nextDay(s.date)
+      else stays.push({ name: s.name, address: s.address, checkIn: s.date, date: s.date, checkOut: nextDay(s.date), note: s.note, mapUrl: null })
+    }
+    const dates = [...new Set([...items.map((x) => x.date), ...stayRows.map((x) => x.date)])].sort()
+    const startDate = dates[0], endDate = dates[dates.length - 1]
+    const all = []
+    for (let d = startDate, i = 0; d <= endDate && i < 60; d = nextDay(d), i++) all.push(d)
+    const dayNo = (d) => all.indexOf(d) + 1
+    const titleOf = (d) => items.filter((x) => x.date === d && !x._ap).slice(0, 2).map((x) => x.title).join('、')
+    return {
+      startDate, endDate,
+      days: all.map((d, i) => ({ day: i + 1, date: d, title: titleOf(d) })),
+      items: items.map(({ _ap, _fl, _airline, ...x }) => ({ ...x, day: dayNo(x.date) })),
+      stays, flights, expenses: [], extraCosts: []
+    }
+  }
+  return null
+}

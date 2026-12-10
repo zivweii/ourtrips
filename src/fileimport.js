@@ -110,7 +110,7 @@ export async function readTripFiles(files, onStage = () => {}) {
     onStage('讀取 Excel…')
     try {
       const p = await parseTripExcel(files[0])
-      if (p.items.length || p.expenses.length || p.stays.length) return { ...p, flights: [], source: 'excel', usedAI: false }
+      if (p.items.length || p.expenses.length || p.stays.length) return { ...p, flights: p.flights || [], source: 'excel', usedAI: false }
     } catch { /* 格式不同，改用 AI */ }
   }
   const total = files.reduce((a, f) => a + f.size, 0)
