@@ -53,6 +53,9 @@ function friendly(e) {
   return '這次沒有成功，請再試一次。'
 }
 
+const hm = (v) => (typeof v === 'string' && /^\d{1,2}:\d{2}$/.test(v.trim()) ? v.trim().padStart(5, '0') : '')
+const ymd = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : '')
+
 const fileToPart = async (file) => {
   const url = await compressImage(file, 1600, 0.8)
   return { inlineData: { mimeType: 'image/jpeg', data: url.split(',')[1] } }
@@ -154,7 +157,11 @@ function SmartFill({ trip, user, onClose }) {
     const parts = [prompt]
     if (text.trim()) parts.push(`內容：\n${text.trim().slice(0, 12000)}`)
     if (file) parts.push(await fileToPart(file))
-    setR(await run(parts, fillSchema))
+    const res = await run(parts, fillSchema)
+    if (res?.flights) res.flights = res.flights.map((f) => ({ ...f, date: ymd(f.date), arrDate: ymd(f.arrDate), dep: hm(f.dep), arr: hm(f.arr) }))
+    if (res?.stay) res.stay = { ...res.stay, checkIn: ymd(res.stay.checkIn), checkOut: ymd(res.stay.checkOut), checkInTime: hm(res.stay.checkInTime), checkOutTime: hm(res.stay.checkOutTime) }
+    if (res?.booking) res.booking = { ...res.booking, date: ymd(res.booking.date), time: hm(res.booking.time) }
+    setR(res)
     setSaved('')
   }
   const dest = byCode((trip.countries || [])[0])?.code || 'JP'
@@ -241,7 +248,8 @@ function PlaceInfo({ trip, user, onClose }) {
   const go = async () => {
     if (!q.trim()) return
     setSaved(false)
-    setR(await run([`你是熟悉${c?.name || '當地'}的旅遊達人。請介紹「${q.trim()}」（在${c?.name || ''}）。用繁體中文。價格用${c?.currencyName || '當地貨幣'}。開放時間或價格不確定就不要填。標籤最多 3 個，例如「必去」「親子」「雨天OK」。`], placeSchema))
+    const res = await run([`你是熟悉${c?.name || '當地'}的旅遊達人。請介紹「${q.trim()}」（在${c?.name || ''}）。用繁體中文。價格用${c?.currencyName || '當地貨幣'}。開放時間或價格不確定就不要填。標籤最多 3 個，例如「必去」「親子」「雨天OK」。`], placeSchema)
+    setR(res ? { ...res, open: hm(res.open), close: hm(res.close), stay: Number(res.stay) || '', price: Number(res.price) || '' } : null)
   }
   const save = async () => {
     await addDoc(collection(db, 'trips', trip.id, 'guides'), {
