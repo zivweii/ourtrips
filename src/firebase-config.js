@@ -7,3 +7,6 @@ export const firebaseConfig = {
   messagingSenderId: '623214506586',
   appId: '1:623214506586:web:f58fbb8399ccc52044de63'
 }
+
+// 防機器人服務（reCAPTCHA Enterprise）的網站金鑰，這也是公開的值
+export const recaptchaSiteKey = '6LcIqEMuAAAAALmiGEP9xPD8L4w7eDHGG1X8xJah'

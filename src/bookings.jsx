@@ -6,6 +6,7 @@ import { Sheet, Confirm } from './ui.jsx'
 import { useSub } from './home.jsx'
 import { sortItems } from './plan.jsx'
 import { fmtDate, compressImage, addDays, daysBetween } from './util.js'
+import { AiHelper } from './ai.jsx'
 
 export const BOOKING_TYPES = [
   { id: 'flight', label: '機票', icon: 'plane' },
@@ -32,8 +33,9 @@ export function TripMore({ trip, user }) {
       </header>
       <main className="stack">
         <Bookings trip={trip} user={user} />
+        <AiHelper trip={trip} user={user} />
         <section className="card soon small" style={{ padding: '20px' }}>
-          <p className="muted" style={{ margin: 0 }}>AI 小幫手會在階段 8 加在這裡；匯出 PDF、旅程回顧、常用語在階段 9。</p>
+          <p className="muted" style={{ margin: 0 }}>匯出 PDF、旅程回顧、常用語會在階段 9 加在這裡。</p>
         </section>
       </main>
     </>
