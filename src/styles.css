@@ -377,3 +377,4 @@ details summary { cursor: pointer; padding: 6px 0; }
 .from-file .btn.disabled { opacity: 0.6; pointer-events: none; }
 .from-file-result { display: flex; flex-direction: column; gap: 2px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
 .fix-box { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--card); }
+.hint-box { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--soft); }

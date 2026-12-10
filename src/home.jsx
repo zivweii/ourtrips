@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp } from 'firebase/firestore'
+import { collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, getDocs } from 'firebase/firestore'
 import { db } from './firebase.js'
 import { COUNTRIES, byCode } from './countries.js'
 import { Icon } from './icons.jsx'
 import { Sheet, Confirm } from './ui.jsx'
 import { RouteMap } from './map.jsx'
+import { airlineOf, airportOf } from './airports.js'
+import { ask, friendly, useCount, DAILY_LIMIT } from './ai.jsx'
+import { Schema } from 'firebase/ai'
 import { useBookingLinks, BookingView } from './bookings.jsx'
 import { fmtDate, daysBetween, todayStr, tripStatus, money, zonedTime, durationText, addDays, nowHM } from './util.js'
 
@@ -114,7 +117,30 @@ function FlightCard({ trip, flights, user }) {
   )
 }
 
-function FlightForm({ trip, flight, user, onClose }) {
+/* 找家人以前填過的同一個航班 */
+async function findPastFlight(flightNo, excludeId) {
+  const trips = await getDocs(collection(db, 'trips'))
+  let best = null
+  for (const t of trips.docs) {
+    const fs = await getDocs(collection(db, 'trips', t.id, 'flights'))
+    fs.docs.forEach((d) => {
+      const x = d.data()
+      if (d.id !== excludeId && (x.flightNo || '').toUpperCase().replace(/\s+/g, '') === flightNo && x.from && x.to && (!best || (x.date || '') > (best.date || ''))) best = x
+    })
+  }
+  return best
+}
+const routeSchema = Schema.object({
+  properties: {
+    airline: Schema.string(), from: Schema.string({ description: '出發機場 IATA 三碼' }), to: Schema.string({ description: '抵達機場 IATA 三碼' }),
+    dep: Schema.string({ description: '通常的出發時間 HH:MM（當地）' }), arr: Schema.string({ description: '通常的抵達時間 HH:MM（當地）' }),
+    nextDay: Schema.boolean({ description: '抵達是不是隔天' }), known: Schema.boolean({ description: '是否確定知道這個航班' })
+  },
+  optionalProperties: ['airline', 'dep', 'arr', 'nextDay']
+})
+const okHM = (v) => (typeof v === 'string' && /^\d{1,2}:\d{2}$/.test(v.trim()) ? v.trim().padStart(5, '0') : '')
+
+export function FlightForm({ trip, flight, user, onClose }) {
   const isNew = !flight.id
   const [f, setF] = useState({
     direction: 'out', airline: '', flightNo: '', from: '', fromName: '', fromCountry: 'TW', to: '', toName: '', toCountry: 'JP',
@@ -124,9 +150,62 @@ function FlightForm({ trip, flight, user, onClose }) {
   const [err, setErr] = useState('')
   const set = (k, v) => setF((o) => ({ ...o, [k]: v }))
   const countryOpts = [...new Set(['TW', ...(trip.countries || []), f.fromCountry, f.toCountry])].map(byCode).filter(Boolean)
+  const [hint, setHint] = useState('')
+  const [looking, setLooking] = useState(false)
+  const counter = useCount()
+
+  // 打航班號 → 自動填航空公司
+  const onFlightNo = (v) => {
+    const no = v.toUpperCase().replace(/\s+/g, '')
+    const al = airlineOf(no)
+    setF((o) => ({ ...o, flightNo: no, airline: al && (!o.airline || o._autoAirline) ? al : o.airline, _autoAirline: al && (!o.airline || o._autoAirline) ? true : o._autoAirline }))
+  }
+  // 打機場代碼 → 自動填名稱和國家
+  const onAirport = (side, v) => {
+    const code = v.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3)
+    const ap = airportOf(code)
+    setF((o) => ({
+      ...o, [side]: code,
+      ...(ap ? { [`${side}Name`]: !o[`${side}Name`] || o[`_auto_${side}`] ? ap[0] : o[`${side}Name`], [`${side}Country`]: ap[1], [`_auto_${side}`]: true } : {})
+    }))
+  }
+  // 填入（只補空白的欄位）
+  const fillEmpty = (x) => setF((o) => {
+    const n = { ...o }
+    for (const k of ['airline', 'from', 'fromName', 'fromCountry', 'to', 'toName', 'toCountry', 'dep', 'arr', 'checked', 'carry']) {
+      if (x[k] && (!o[k] || (k === 'airline' && o._autoAirline) || (k.endsWith('Country') && !o[k.replace('Country', '')]))) n[k] = x[k]
+    }
+    if (x.nextDay && o.date && !o.arrDate) { const d = new Date(o.date); d.setDate(d.getDate() + 1); n.arrDate = d.toISOString().slice(0, 10) }
+    return n
+  })
+  // 離開航班號欄位時，先找家人以前填過的紀錄
+  const lookupPast = async () => {
+    if (!/^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(f.flightNo) || (f.from && f.to)) return
+    try {
+      const past = await findPastFlight(f.flightNo, flight.id)
+      if (past) { fillEmpty(past); setHint(`已從家人上次的紀錄（${past.date || ''}）帶入航線和時間，請確認這次的時間有沒有變。`) }
+    } catch { /* 沒網路就算了 */ }
+  }
+  // 請 AI 查航線
+  const lookupAI = async () => {
+    if (!/^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(f.flightNo)) return setErr('請先填航班號，例如 JX803')
+    if (counter.get() >= DAILY_LIMIT) return setErr('今天的 AI 次數用完了，明天再試。')
+    setLooking(true); setErr(''); setHint('')
+    try {
+      const r = await ask([`航班 ${f.flightNo}${f.airline ? `（${f.airline}）` : ''}${f.date ? `，日期 ${f.date}` : ''}。請告訴我這個航班通常從哪個機場飛到哪個機場（IATA 三碼），以及通常的出發、抵達當地時間。不確定就把 known 設為 false，不要猜。`], routeSchema)
+      counter.bump()
+      if (!r || r.known === false || !r.from || !r.to) { setHint('AI 不確定這班飛機，請手動填寫。'); return }
+      const a = airportOf(r.from), b = airportOf(r.to)
+      fillEmpty({
+        airline: r.airline || '', from: r.from.toUpperCase(), to: r.to.toUpperCase(), fromName: a?.[0] || '', toName: b?.[0] || '',
+        fromCountry: a?.[1] || '', toCountry: b?.[1] || '', dep: okHM(r.dep), arr: okHM(r.arr), nextDay: !!r.nextDay
+      })
+      setHint('已用 AI 帶入航線和「通常」的時間。時間會隨季節調整，請以機票為準。')
+    } catch (e) { setErr(friendly(e)) } finally { setLooking(false) }
+  }
   const save = async () => {
     if (!f.from.trim() || !f.to.trim() || !f.date || !f.dep || !f.arr) return setErr('請至少填出發、抵達機場代碼、日期和時間')
-    const { id, ...rest } = f
+    const { id, _autoAirline, _auto_from, _auto_to, ...rest } = f
     const data = { ...rest, from: f.from.trim().toUpperCase(), to: f.to.trim().toUpperCase(), arrDate: f.arrDate || f.date, updatedBy: user.email, updatedAt: serverTimestamp() }
     if (isNew) await addDoc(collection(db, 'trips', trip.id, 'flights'), data)
     else await updateDoc(doc(db, 'trips', trip.id, 'flights', flight.id), data)
@@ -141,14 +220,19 @@ function FlightForm({ trip, flight, user, onClose }) {
         {DIRS.map((d) => <button key={d.id} type="button" className={f.direction === d.id ? 'on' : ''} aria-selected={f.direction === d.id} onClick={() => set('direction', d.id)}>{d.label}</button>)}
       </div>
       <div className="row gap10">
-        <label className="field flex1"><span>航空公司</span><input value={f.airline} onChange={(e) => set('airline', e.target.value)} placeholder="台灣虎航" /></label>
-        <label className="field flex1"><span>航班號</span><input value={f.flightNo} onChange={(e) => set('flightNo', e.target.value)} placeholder="IT268" /></label>
+        <label className="field flex1"><span>航班號</span><input value={f.flightNo} onChange={(e) => onFlightNo(e.target.value)} onBlur={lookupPast} placeholder="JX803" autoCapitalize="characters" /></label>
+        <label className="field flex1"><span>航空公司</span><input value={f.airline} onChange={(e) => setF((o) => ({ ...o, airline: e.target.value, _autoAirline: false }))} placeholder="輸入航班號會自動填" /></label>
       </div>
+      <div className="row gap8 center-y">
+        <button type="button" className="btn small" disabled={looking} onClick={lookupAI}><Icon name="search" size={15} />{looking ? 'AI 查詢中…' : '用 AI 查航線和時間'}</button>
+        <span className="small muted flex1">輸入航班號後按這裡，會自動填好機場和時間</span>
+      </div>
+      {hint && <p className="small hint-box">{hint}</p>}
       <fieldset className="box">
         <legend>出發</legend>
         <div className="row gap10">
-          <label className="field w90"><span>機場代碼</span><input value={f.from} maxLength={4} onChange={(e) => set('from', e.target.value)} placeholder="KHH" /></label>
-          <label className="field flex1"><span>機場名稱</span><input value={f.fromName} onChange={(e) => set('fromName', e.target.value)} placeholder="高雄國際機場" /></label>
+          <label className="field w90"><span>機場代碼</span><input value={f.from} maxLength={3} onChange={(e) => onAirport('from', e.target.value)} placeholder="TPE" autoCapitalize="characters" /></label>
+          <label className="field flex1"><span>機場名稱</span><input value={f.fromName} onChange={(e) => setF((o) => ({ ...o, fromName: e.target.value, _auto_from: false }))} placeholder="桃園國際機場" /></label>
         </div>
         <div className="row gap10">
           <label className="field flex1"><span>日期</span><input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} /></label>
@@ -161,8 +245,8 @@ function FlightForm({ trip, flight, user, onClose }) {
       <fieldset className="box">
         <legend>抵達</legend>
         <div className="row gap10">
-          <label className="field w90"><span>機場代碼</span><input value={f.to} maxLength={4} onChange={(e) => set('to', e.target.value)} placeholder="NGO" /></label>
-          <label className="field flex1"><span>機場名稱</span><input value={f.toName} onChange={(e) => set('toName', e.target.value)} placeholder="中部國際機場" /></label>
+          <label className="field w90"><span>機場代碼</span><input value={f.to} maxLength={3} onChange={(e) => onAirport('to', e.target.value)} placeholder="NGO" autoCapitalize="characters" /></label>
+          <label className="field flex1"><span>機場名稱</span><input value={f.toName} onChange={(e) => setF((o) => ({ ...o, toName: e.target.value, _auto_to: false }))} placeholder="中部國際機場" /></label>
         </div>
         <div className="row gap10">
           <label className="field flex1"><span>日期（同一天可不填）</span><input type="date" value={f.arrDate} onChange={(e) => set('arrDate', e.target.value)} /></label>
