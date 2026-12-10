@@ -86,7 +86,7 @@ export async function parseTripExcel(file) {
         if (name instanceof Date) name = `${name.getMonth() + 1}-${name.getDate()}`
         expenses.push({
           day: i + 1, date: dates[i] || '', title: String(name ?? '').trim(), category: CAT[cat] || 'other',
-          method: pay === '刷卡' ? 'card' : 'cash', amount: Number(amt) || 0, currency: 'JPY', paidBy: ''
+          method: pay === '刷卡' ? 'card' : 'cash', amount: Number(amt) || 0, currency: '', paidBy: ''
         })
       }
     })

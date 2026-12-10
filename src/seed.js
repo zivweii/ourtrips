@@ -1,5 +1,6 @@
 import { collection, doc, writeBatch, serverTimestamp, getDoc, getDocs } from 'firebase/firestore'
 import { db } from './firebase.js'
+import { byCode } from './countries.js'
 
 export const SUBCOLLECTIONS = ['days', 'items', 'stays', 'expenses', 'flights', 'extraCosts', 'guides', 'shopping', 'todos', 'packing', 'bookings']
 
@@ -30,13 +31,15 @@ export async function importTrip(parsed, meta, email) {
     ops.push((b) => b.set(doc(collection(db, 'trips', tripRef.id, sub)), { ...x, order: base + i })))
   add('days', parsed.days.filter((d) => isNew || (d.title && !existingDates.has(d.date))))
   add('items', parsed.items)
-  add('stays', parsed.stays)
+  add('stays', parsed.stays.map((x) => (x.price && !x.currency ? { ...x, currency: byCode((meta.countries || [])[0])?.currency || 'JPY' } : x)))
   const dest = (meta.countries || [])[0] || 'JP'
   add('flights', (parsed.flights || []).map((f) => {
     const out = !parsed.endDate || f.date < parsed.endDate || f.date === parsed.startDate
     return { direction: out ? 'out' : 'back', fromCountry: out ? 'TW' : dest, toCountry: out ? dest : 'TW', checked: '', carry: '', note: '', ...f, updatedBy: email }
   }))
-  add('expenses', parsed.expenses.map((e) => ({ ...e, createdBy: email })))
+  // 沒寫幣別的花費 → 用這趟旅程第一個國家的貨幣
+  const localCur = byCode((meta.countries || [])[0])?.currency || 'JPY'
+  add('expenses', parsed.expenses.map((e) => ({ ...e, currency: e.currency || localCur, createdBy: email })))
   add('extraCosts', parsed.extraCosts || [])
   for (let i = 0; i < ops.length; i += 400) {
     const b = writeBatch(db)

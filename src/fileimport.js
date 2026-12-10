@@ -149,7 +149,7 @@ function normalize(r) {
     .filter((s) => s.name)
   const flights = (r.flights || []).map((f) => ({ airline: f.airline || '', flightNo: f.flightNo || '', from: (f.from || '').toUpperCase().slice(0, 4), fromName: f.fromName || '', to: (f.to || '').toUpperCase().slice(0, 4), toName: f.toName || '', date: ymd(f.date), dep: hm(f.dep), arrDate: ymd(f.arrDate) || ymd(f.date), arr: hm(f.arr), bookingRef: f.bookingRef || '', status: 'confirmed' }))
     .filter((f) => f.from && f.to)
-  const expenses = (r.expenses || []).map((e) => ({ date: ymd(e.date), title: (e.title || '').trim(), amount: Number(e.amount) || 0, currency: (e.currency || 'JPY').toUpperCase(), category: e.category || 'other', method: e.method || 'cash', paidBy: '' }))
+  const expenses = (r.expenses || []).map((e) => ({ date: ymd(e.date), title: (e.title || '').trim(), amount: Number(e.amount) || 0, currency: (e.currency || '').toUpperCase(), category: e.category || 'other', method: e.method || 'cash', paidBy: '' }))
     .filter((e) => e.amount > 0)
   const allDates = [...items.map((x) => x.date), ...stays.flatMap((s) => [s.checkIn, s.checkOut]), ...flights.map((f) => f.date), ...expenses.map((e) => e.date), ymd(r.startDate), ymd(r.endDate)].filter(Boolean).sort()
   const startDate = ymd(r.startDate) || allDates[0] || ''

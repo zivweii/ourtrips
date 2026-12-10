@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
-import { collection, doc, addDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore'
+import { collection, doc, addDoc, updateDoc, deleteDoc, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { db } from './firebase.js'
 import { byCode } from './countries.js'
 import { Icon } from './icons.jsx'
 import { Sheet, Confirm } from './ui.jsx'
 import { useSub, CATS } from './home.jsx'
-import { useRates, RateCard } from './rates.jsx'
+import { useRates, RateCard, tripCurrencies } from './rates.jsx'
 import { fmtDate, addDays, daysBetween, todayStr, tripStatus, money, compressImage } from './util.js'
 
 const catOf = (id) => CATS.find((c) => c.id === id) || CATS[5]
@@ -132,7 +132,7 @@ export function TripMoney({ trip, user }) {
         )}
       </main>
       {editing && <ExpenseForm trip={trip} e={editing} rates={rates} user={user} onClose={() => setEditing(null)} />}
-      {settings && <MoneySettings trip={trip} user={user} onClose={() => setSettings(false)} />}
+      {settings && <MoneySettings trip={trip} user={user} expenses={expenses || []} onClose={() => setSettings(false)} />}
     </>
   )
 }
@@ -204,7 +204,7 @@ export function ExpenseForm({ trip, e, rates, user, onClose }) {
 }
 
 /* ---------- 記帳設定：成員、卡片、分帳 ---------- */
-function MoneySettings({ trip, user, onClose }) {
+function MoneySettings({ trip, user, expenses, onClose }) {
   const [people, setPeople] = useState(trip.people || [])
   const [cards, setCards] = useState(trip.cards || [])
   const [split, setSplit] = useState(!!trip.splitEnabled)
@@ -239,8 +239,46 @@ function MoneySettings({ trip, user, onClose }) {
           )}
         </div>
       )}
+      <CurrencyFix trip={trip} user={user} expenses={expenses} />
       <button className="btn primary wide" onClick={save}>儲存</button>
     </Sheet>
+  )
+}
+
+/* ---------- 修正幣別：把不是這趟旅程貨幣的花費，一次改成正確的幣別 ---------- */
+function CurrencyFix({ trip, user, expenses }) {
+  const curs = tripCurrencies(trip)
+  const ok = new Set([...curs, 'TWD'])
+  const wrong = Object.entries(expenses.reduce((m, e) => { const c = e.currency || '?'; if (!ok.has(c)) m[c] = (m[c] || 0) + 1; return m }, {}))
+  const [to, setTo] = useState(curs[0] || 'TWD')
+  const [ask, setAsk] = useState(null)
+  const [done, setDone] = useState('')
+  if (!wrong.length && !done) return null
+  const run = async (from) => {
+    const list = expenses.filter((e) => (e.currency || '?') === from)
+    for (let i = 0; i < list.length; i += 400) {
+      const b = writeBatch(db)
+      list.slice(i, i + 400).forEach((e) => b.update(doc(db, 'trips', trip.id, 'expenses', e.id), { currency: to, updatedBy: user.email }))
+      await b.commit()
+    }
+    setAsk(null)
+    setDone(`已把 ${list.length} 筆從 ${from} 改成 ${to}。`)
+  }
+  return (
+    <div className="field fix-box"><span>修正幣別</span>
+      {wrong.map(([c, n]) => (
+        <div key={c} className="stack gap8">
+          <p className="small" style={{ margin: 0 }}>有 <b>{n} 筆</b>花費標成 <b>{c}</b>，但這趟旅程的貨幣是 {curs.join('、') || 'TWD'}。如果其實是當地貨幣，可以一次改過來（金額數字不變）。</p>
+          <div className="row gap8 center-y">
+            <span className="small">改成</span>
+            <select value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 110 }}>{[...curs, 'TWD'].map((x) => <option key={x}>{x}</option>)}</select>
+            <button className="btn small" onClick={() => setAsk(c)}>把 {n} 筆改成 {to}</button>
+          </div>
+        </div>
+      ))}
+      {done && <p className="ai-done" style={{ fontSize: 13 }}><Icon name="tick" size={15} />{done}</p>}
+      {ask && <Confirm title="修正幣別？" okText="修改" message={`把 ${wrong.find(([c]) => c === ask)?.[1]} 筆花費的幣別從 ${ask} 改成 ${to}，金額數字不變。`} onOk={() => run(ask)} onCancel={() => setAsk(null)} />}
+    </div>
   )
 }
 
