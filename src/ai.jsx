@@ -11,7 +11,7 @@ import { compressImage, daysBetween, fmtDate } from './util.js'
 
 // 免費版可用的模型：先用第一個，不能用就換下一個
 const MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite']
-const DAILY_LIMIT = 60
+export const DAILY_LIMIT = 60
 
 let ai = null
 function model(name, schema) {
@@ -22,14 +22,14 @@ function model(name, schema) {
   })
 }
 
-function useCount() {
+export function useCount() {
   const key = `ai_${new Date().toDateString()}`
   const get = () => { try { return Number(localStorage.getItem(key) || 0) } catch { return 0 } }
   const bump = () => { try { localStorage.setItem(key, String(get() + 1)) } catch { /* 忽略 */ } }
   return { get, bump }
 }
 
-async function ask(parts, schema) {
+export async function ask(parts, schema) {
   let lastErr
   for (const name of MODELS) {
     try {
@@ -45,7 +45,7 @@ async function ask(parts, schema) {
   throw lastErr
 }
 
-function friendly(e) {
+export function friendly(e) {
   const msg = String(e?.message || e)
   if (/429|quota|exhaust|rate/i.test(msg)) return '今天的免費額度用完了，或問得太快。請稍後再試。'
   if (/app.?check|appcheck|attestation|unauthenticated|403/i.test(msg)) return 'AI 服務還沒設定好（安全檢查沒通過），請告訴 Claude。'

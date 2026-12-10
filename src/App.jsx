@@ -17,7 +17,9 @@ import { TripMore } from './bookings.jsx'
 import { PrintView } from './extras.jsx'
 import { TripMoney } from './money.jsx'
 import { TripShop } from './shop.jsx'
-import { parseTripExcel, importTrip, SUBCOLLECTIONS } from './seed.js'
+import { importTrip, SUBCOLLECTIONS } from './seed.js'
+import { readTripFiles, ACCEPT } from './fileimport.js'
+import { useCount, friendly, DAILY_LIMIT } from './ai.jsx'
 
 /* ---------- 簡單的網址切換（#/、#/trip/ID、#/settings） ---------- */
 function useRoute() {
@@ -451,9 +453,9 @@ function Settings({ user }) {
         </section>
 
         <section className="card">
-          <h2 className="card-title">匯入 Excel</h2>
-          <p className="small muted">選一個「行程表＋消費紀錄」格式的 Excel（例如 2026高松.xlsx），會變成一趟新旅程。</p>
-          <label className="btn">選擇 Excel 檔<input type="file" accept=".xlsx,.xls" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setImporting(f); e.target.value = '' }} /></label>
+          <h2 className="card-title">匯入檔案</h2>
+          <p className="small muted">可以選 Excel、PDF、照片或截圖、Word、文字檔，也可以一次選多個（例如好幾張訂房截圖）。「行程表＋消費紀錄」格式的 Excel 會直接讀；其他檔案由 AI 讀取整理，匯入前會先給你看。</p>
+          <label className="btn">選擇檔案<input type="file" accept={ACCEPT} multiple hidden onChange={(e) => { const fs = [...(e.target.files || [])]; if (fs.length) setImporting(fs); e.target.value = '' }} /></label>
         </section>
 
         <section className="card">
@@ -461,9 +463,9 @@ function Settings({ user }) {
           <p className="small">{user.email}</p>
           <button className="btn" onClick={() => signOut(auth)}>登出</button>
         </section>
-        <p className="small muted center-text">我們的旅行・版本 1.0（全部完成）</p>
+        <p className="small muted center-text">我們的旅行・版本 1.1</p>
       </main>
-      {importing && <ImportSheet file={importing} user={user} onClose={() => setImporting(null)} />}
+      {importing && <ImportSheet files={importing} user={user} onClose={() => setImporting(null)} />}
       {confirmRemove && (
         <Confirm title="移除家人？" danger okText="移除" message={`${confirmRemove} 之後就不能登入了。資料不會被刪除。`}
           onOk={() => remove(confirmRemove)} onCancel={() => setConfirmRemove(null)} />
@@ -472,18 +474,37 @@ function Settings({ user }) {
   )
 }
 
-function ImportSheet({ file, user, onClose }) {
+function ImportSheet({ files, user, onClose }) {
+  const trips = useTrips()
+  const counter = useCount()
   const [parsed, setParsed] = useState(null)
+  const [stage, setStage] = useState('')
   const [err, setErr] = useState('')
   const [saving, setSaving] = useState(false)
-  const [meta, setMeta] = useState({ name: file.name.replace(/\.xlsx?$/i, ''), countries: ['JP'], travelers: 3 })
-  useEffect(() => { parseTripExcel(file).then(setParsed).catch((e) => setErr(e.message || '讀不懂這個檔案')) }, [file])
+  const first = files[0]?.name.replace(/\.[^.]+$/, '') || ''
+  const [meta, setMeta] = useState({ name: first, countries: ['JP'], travelers: 3, targetId: '' })
+  useEffect(() => {
+    let alive = true
+    const needsAI = !(files.length === 1 && /\.xlsx?$/i.test(files[0].name))
+    if (needsAI && counter.get() >= DAILY_LIMIT) { setErr(`今天的 AI 次數用完了（每天 ${DAILY_LIMIT} 次），明天再試，或改用 Excel。`); return }
+    readTripFiles(files, (s) => alive && setStage(s))
+      .then((p) => {
+        if (!alive) return
+        if (p.usedAI) counter.bump()
+        if (!p.items.length && !p.stays.length && !p.flights.length && !p.expenses.length) { setErr('沒有讀到行程、住宿、航班或花費。換一個比較清楚的檔案或照片試試。'); return }
+        setParsed(p)
+        setMeta((m) => ({ ...m, name: p.name || m.name, countries: p.countries?.length ? p.countries : m.countries, travelers: p.travelers || m.travelers }))
+      })
+      .catch((e) => alive && setErr(e?.message && !/^\[|firebase|fetch/i.test(e.message) ? e.message : friendly(e)))
+    return () => { alive = false }
+  }, [files])
   const toggle = (code) => setMeta((m) => ({ ...m, countries: m.countries.includes(code) ? m.countries.filter((c) => c !== code) : [...m.countries, code] }))
   const run = async () => {
-    if (!meta.name.trim() || !meta.countries.length) return setErr('請填旅程名稱並選國家')
+    if (!meta.targetId && (!meta.name.trim() || !meta.countries.length)) return setErr('請填旅程名稱並選國家')
     setSaving(true)
     try {
-      const id = await importTrip(parsed, { ...meta, name: meta.name.trim(), travelers: Number(meta.travelers) || 1 }, user.email)
+      const target = (trips || []).find((t) => t.id === meta.targetId)
+      const id = await importTrip(parsed, { ...meta, name: meta.name.trim(), travelers: Number(meta.travelers) || 1, countries: target ? target.countries : meta.countries }, user.email)
       onClose()
       go(`/trip/${id}`)
     } catch {
@@ -492,24 +513,47 @@ function ImportSheet({ file, user, onClose }) {
     }
   }
   return (
-    <Sheet title="匯入 Excel" onClose={onClose}>
-      {!parsed && !err && <Splash />}
+    <Sheet title="匯入檔案" onClose={onClose}>
+      <div className="small muted">{files.map((f) => f.name).join('、')}</div>
+      {!parsed && !err && <div className="row gap10 center-y"><div className="spinner" aria-hidden="true" /><span className="small">{stage || '讀取中…'}</span></div>}
       {parsed && (
         <>
           <div className="card">
-            <div className="small muted">{file.name}</div>
-            <div style={{ fontWeight: 600, margin: '4px 0 8px' }}>{fmtRange(parsed.startDate, parsed.endDate)}　{parsed.days.length} 天</div>
-            <div className="stat-row">
+            <div style={{ fontWeight: 600, marginBottom: 8 }}>{parsed.startDate ? `${fmtRange(parsed.startDate, parsed.endDate)}　${parsed.days.length} 天` : '沒有讀到日期'}{parsed.usedAI && <span className="tag">AI 整理</span>}</div>
+            <div className="stat-row four">
               <div><b>{parsed.items.length}</b><span>行程</span></div>
               <div><b>{parsed.stays.length}</b><span>住宿</span></div>
+              <div><b>{parsed.flights.length}</b><span>航班</span></div>
               <div><b>{parsed.expenses.length}</b><span>花費</span></div>
             </div>
+            {parsed.usedAI && (
+              <details className="small">
+                <summary className="muted">看 AI 讀到的內容</summary>
+                <p style={{ whiteSpace: 'pre-line', margin: '6px 0 0' }}>
+                  {[...parsed.flights.map((f) => `航班｜${f.date} ${f.from} ${f.dep} → ${f.to} ${f.arr}`),
+                    ...parsed.stays.map((s) => `住宿｜${s.checkIn}${s.checkOut ? `～${s.checkOut}` : ''} ${s.name}`),
+                    ...parsed.items.map((x) => `行程｜${x.date} ${x.time} ${x.title}`),
+                    ...parsed.expenses.map((e) => `花費｜${e.date} ${e.title} ${e.amount} ${e.currency}`)].join('\n')}
+                </p>
+              </details>
+            )}
           </div>
-          <label className="field"><span>旅程名稱</span><input value={meta.name} onChange={(e) => setMeta({ ...meta, name: e.target.value })} /></label>
-          <div className="field"><span>國家</span>
-            <div className="chips">{COUNTRIES.map((c) => <button key={c.code} type="button" className={`chip ${meta.countries.includes(c.code) ? 'on' : ''}`} aria-pressed={meta.countries.includes(c.code)} onClick={() => toggle(c.code)}>{c.name}</button>)}</div>
+          <div className="field"><span>匯入到</span>
+            <select value={meta.targetId} onChange={(e) => setMeta({ ...meta, targetId: e.target.value })}>
+              <option value="">建立新旅程</option>
+              {(trips || []).map((t) => <option key={t.id} value={t.id}>加到「{t.name}」</option>)}
+            </select>
           </div>
-          <label className="field"><span>人數</span><input type="number" min="1" inputMode="numeric" value={meta.travelers} onChange={(e) => setMeta({ ...meta, travelers: e.target.value })} /></label>
+          {!meta.targetId && (
+            <>
+              <label className="field"><span>旅程名稱</span><input value={meta.name} onChange={(e) => setMeta({ ...meta, name: e.target.value })} /></label>
+              <div className="field"><span>國家</span>
+                <div className="chips">{COUNTRIES.map((c) => <button key={c.code} type="button" className={`chip ${meta.countries.includes(c.code) ? 'on' : ''}`} aria-pressed={meta.countries.includes(c.code)} onClick={() => toggle(c.code)}>{c.name}</button>)}</div>
+              </div>
+              <label className="field"><span>人數</span><input type="number" min="1" inputMode="numeric" value={meta.travelers} onChange={(e) => setMeta({ ...meta, travelers: e.target.value })} /></label>
+            </>
+          )}
+          {parsed.usedAI && <p className="small muted" style={{ margin: 0 }}>AI 可能讀錯，匯入後可以再修改或刪除。</p>}
         </>
       )}
       {err && <p className="error">{err}</p>}

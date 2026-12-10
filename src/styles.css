@@ -372,3 +372,4 @@ details summary { cursor: pointer; padding: 6px 0; }
 .phrase-big { flex-direction: column; gap: 16px; background: #fff; color: #111; text-align: center; padding: 24px; }
 .phrase-big b { font-size: 40px; line-height: 1.3; }
 .phrase-big span { font-size: 18px; color: #555; }
+.stat-row.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
