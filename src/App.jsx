@@ -6,7 +6,7 @@ import {
 } from 'firebase/firestore'
 import { auth, db, provider } from './firebase.js'
 import { COUNTRIES, byCode } from './countries.js'
-import { fmtRange, tripLength, tripStatus, money, compressImage, getRate, localTime, tzDiff } from './util.js'
+import { fmtDate, fmtRange, tripLength, tripStatus, money, compressImage, getRate, localTime, tzDiff } from './util.js'
 import { Icon } from './icons.jsx'
 import { Splash, Sheet, Confirm } from './ui.jsx'
 import { HomeExtras } from './home.jsx'
@@ -17,7 +17,7 @@ import { TripMore } from './bookings.jsx'
 import { PrintView } from './extras.jsx'
 import { TripMoney } from './money.jsx'
 import { TripShop } from './shop.jsx'
-import { importTrip, SUBCOLLECTIONS } from './seed.js'
+import { importTrip, SUBCOLLECTIONS, shiftParsed, findOutside, shiftTripDates, daysBetween } from './seed.js'
 import { readTripFiles, ACCEPT } from './fileimport.js'
 import { useCount, friendly, DAILY_LIMIT } from './ai.jsx'
 
@@ -195,7 +195,31 @@ export function TripForm({ trip, user, onClose }) {
   const [withData, setWithData] = useState(true)
   const [reading, setReading] = useState('')
   const [fileNames, setFileNames] = useState('')
+  const [align, setAlign] = useState(true)        // 檔案日期對齊這趟旅程
+  const [moveAlong, setMoveAlong] = useState(true) // 改日期時行程一起移
+  const [outside, setOutside] = useState(null)     // 日期不在旅程內的資料
+  const [fixing, setFixing] = useState(false)
   const counter = useCount()
+  useEffect(() => {
+    if (isNew || !trip.startDate) return
+    let alive = true
+    findOutside(trip.id, trip.startDate, trip.endDate || trip.startDate).then((r) => alive && setOutside(r)).catch(() => {})
+    return () => { alive = false }
+  }, [trip.id, trip.startDate, trip.endDate])
+  const fixOutside = async () => {
+    if (!outside || !f.startDate) return
+    setFixing(true)
+    try {
+      const n = daysBetween(outside.min, f.startDate)
+      const s = trip.startDate, e = trip.endDate || trip.startDate
+      await shiftTripDates(trip.id, n, (d) => d < s || d > e, f.startDate)
+      setOutside(null)
+    } catch { setErr('移動失敗，請檢查網路後再試一次') }
+    setFixing(false)
+  }
+  // 編輯現有旅程時，檔案的日期跟旅程不同 → 預設對齊旅程出發日
+  const fileShift = !isNew && parsed?.startDate && trip.startDate && parsed.startDate !== trip.startDate ? daysBetween(parsed.startDate, trip.startDate) : 0
+  const dateMoved = !isNew && trip.startDate && f.startDate && f.startDate !== trip.startDate ? daysBetween(trip.startDate, f.startDate) : 0
   const set = (k, v) => setF((o) => ({ ...o, [k]: v }))
 
   // 從檔案帶入：讀完自動填好欄位，行程等資料存檔時一起加入
@@ -216,8 +240,8 @@ export function TripForm({ trip, user, onClose }) {
         ...o,
         name: o.name.trim() ? o.name : (p.name || files[0].name.replace(/\.[^.]+$/, '')),
         countries: p.countries?.length ? [...new Set([...o.countries, ...p.countries])] : o.countries,
-        startDate: p.startDate && (!o.startDate || p.startDate < o.startDate) ? p.startDate : o.startDate,
-        endDate: p.endDate && (!o.endDate || p.endDate > o.endDate) ? p.endDate : o.endDate,
+        startDate: !isNew && trip.startDate ? o.startDate : p.startDate && (!o.startDate || p.startDate < o.startDate) ? p.startDate : o.startDate,
+        endDate: !isNew && trip.startDate ? o.endDate : p.endDate && (!o.endDate || p.endDate > o.endDate) ? p.endDate : o.endDate,
         travelers: p.travelers || o.travelers
       }))
       setParsed(has ? p : null)
@@ -247,9 +271,18 @@ export function TripForm({ trip, user, onClose }) {
         const ref = await addDoc(collection(db, 'trips'), { ...data, createdAt: serverTimestamp(), createdBy: user.email })
         id = ref.id
       } else {
+        // 出發日改了 → 原本在旅程期間內的行程、住宿、航班一起移
+        if (dateMoved && moveAlong) {
+          const s = trip.startDate, e = trip.endDate || trip.startDate
+          await shiftTripDates(trip.id, dateMoved, (d) => d >= s && d <= e, f.startDate)
+        }
         await updateDoc(doc(db, 'trips', trip.id), data)
       }
-      if (parsed && withData) await importTrip(parsed, { targetId: id, countries: data.countries }, user.email)
+      if (parsed && withData) {
+        // 檔案日期對齊（再加上這次改日期的位移）
+        const n = (fileShift && align ? fileShift : 0) + (fileShift && align && moveAlong ? dateMoved : 0)
+        await importTrip(n ? shiftParsed(parsed, n) : parsed, { targetId: id, countries: data.countries }, user.email)
+      }
       onClose()
       if (isNew) go(`/trip/${id}`)
     } catch {
@@ -273,6 +306,12 @@ export function TripForm({ trip, user, onClose }) {
               <input type="checkbox" checked={withData} onChange={(e) => setWithData(e.target.checked)} />
               存檔時{isNew ? '一併' : '加入'}：行程 {parsed.items.length}、住宿 {parsed.stays.length}、航班 {parsed.flights.length}、花費 {parsed.expenses.length}
             </label>
+            {withData && fileShift !== 0 && (
+              <label className="switch-label" style={{ minHeight: 36 }}>
+                <input type="checkbox" checked={align} onChange={(e) => setAlign(e.target.checked)} />
+                檔案的日期是 {fmtDate(parsed.startDate)} 開始，跟這趟旅程不同，改成從 {fmtDate(trip.startDate)} 開始排
+              </label>
+            )}
             {parsed.usedAI && (
               <details className="small">
                 <summary className="muted">看讀到的內容</summary>
@@ -301,6 +340,18 @@ export function TripForm({ trip, user, onClose }) {
         <label className="field flex1"><span>出發日</span><input type="date" value={f.startDate} onChange={(e) => set('startDate', e.target.value)} /></label>
         <label className="field flex1"><span>回程日</span><input type="date" value={f.endDate} min={f.startDate} onChange={(e) => set('endDate', e.target.value)} /></label>
       </div>
+      {dateMoved !== 0 && (
+        <label className="switch-label" style={{ minHeight: 36 }}>
+          <input type="checkbox" checked={moveAlong} onChange={(e) => setMoveAlong(e.target.checked)} />
+          <span className="small">行程、住宿、航班的日期一起{dateMoved > 0 ? '往後' : '往前'}移 {Math.abs(dateMoved)} 天</span>
+        </label>
+      )}
+      {outside && dateMoved === 0 && (
+        <div className="fix-box">
+          <p className="small" style={{ margin: 0 }}>有 {outside.total} 筆資料（其中行程 {outside.count} 筆）的日期是 {fmtDate(outside.min)}～{fmtDate(outside.max)}，不在這趟旅程的日期內，所以行程頁看不到。</p>
+          <button type="button" className="btn small" disabled={fixing} onClick={fixOutside}>{fixing ? '移動中…' : `把它們移到 ${fmtDate(f.startDate)} 開始`}</button>
+        </div>
+      )}
       <label className="field"><span>人數</span>
         <input type="number" min="1" max="20" inputMode="numeric" value={f.travelers} onChange={(e) => set('travelers', e.target.value)} />
       </label>
@@ -527,7 +578,7 @@ function Settings({ user }) {
           <p className="small">{user.email}</p>
           <button className="btn" onClick={() => signOut(auth)}>登出</button>
         </section>
-        <p className="small muted center-text">我們的旅行・版本 1.4.1</p>
+        <p className="small muted center-text">我們的旅行・版本 1.4.2</p>
       </main>
       {importing && <ImportSheet files={importing} user={user} onClose={() => setImporting(null)} />}
       {confirmRemove && (
