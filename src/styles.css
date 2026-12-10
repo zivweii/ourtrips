@@ -378,3 +378,8 @@ details summary { cursor: pointer; padding: 6px 0; }
 .from-file-result { display: flex; flex-direction: column; gap: 2px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
 .fix-box { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--card); }
 .hint-box { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--soft); }
+/* 花費卡：外幣後面的台幣約值 */
+.twd { font-size: 12px; font-weight: 400; color: var(--muted, #8a8f98); margin-left: 6px; white-space: nowrap; }
+.big-num .twd { font-size: 14px; margin-left: 10px; }
+.legend b { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.legend b .twd { margin-left: 0; font-size: 11px; line-height: 1.3; }

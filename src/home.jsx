@@ -6,6 +6,7 @@ import { Icon } from './icons.jsx'
 import { Sheet, Confirm } from './ui.jsx'
 import { RouteMap } from './map.jsx'
 import { airlineOf, airportOf } from './airports.js'
+import { useRates } from './rates.jsx'
 import { ask, friendly, useCount, DAILY_LIMIT } from './ai.jsx'
 import { Schema } from 'firebase/ai'
 import { useBookingLinks, BookingView } from './bookings.jsx'
@@ -31,7 +32,7 @@ export function HomeExtras({ trip, user }) {
       <OverviewMap trip={trip} items={items} />
       <FlightCard trip={trip} flights={flights} user={user} />
       <StayCard trip={trip} stays={stays} user={user} />
-      <SpendCard expenses={expenses} />
+      <SpendCard trip={trip} expenses={expenses} />
     </>
   )
 }
@@ -401,9 +402,16 @@ export const CATS = [
   { id: 'transport', label: '交通', color: 'var(--c3)' }, { id: 'lodging', label: '住宿', color: 'var(--c4)' },
   { id: 'fun', label: '娛樂', color: 'var(--c5)' }, { id: 'other', label: '其他', color: 'var(--c6)' }
 ]
-function SpendCard({ expenses }) {
+export function SpendCard({ trip, expenses }) {
+  const firstCur = expenses?.[0]?.currency || 'JPY'
+  const { toTWD } = useRates(trip, [firstCur])
   if (!expenses || expenses.length === 0) return null
-  const cur = expenses[0].currency || 'JPY'
+  const cur = firstCur
+  const twd = (n) => {
+    if (cur === 'TWD') return null
+    const v = toTWD(n, cur)
+    return v == null ? null : <small className="twd">約 {money(v, 'TWD')}</small>
+  }
   const same = expenses.filter((e) => (e.currency || 'JPY') === cur)
   const total = same.reduce((a, e) => a + (Number(e.amount) || 0), 0)
   const by = CATS.map((c) => ({ ...c, sum: same.filter((e) => (e.category || 'other') === c.id).reduce((a, e) => a + (Number(e.amount) || 0), 0) }))
@@ -414,11 +422,11 @@ function SpendCard({ expenses }) {
         <h2 className="card-title" style={{ margin: 0 }}>旅途花費</h2>
         <span className="small muted">{same.length} 筆</span>
       </div>
-      <div className="big-num">{money(total, cur)}</div>
+      <div className="big-num">{money(total, cur)}{twd(total)}</div>
       <div className="bar">{by.map((c) => <span key={c.id} style={{ width: `${(c.sum / total) * 100}%`, background: c.color }} />)}</div>
       <div className="legend">
         {by.map((c) => (
-          <div key={c.id}><span><i style={{ background: c.color }} />{c.label}</span><b>{money(c.sum, cur)}</b></div>
+          <div key={c.id}><span><i style={{ background: c.color }} />{c.label}</span><b>{money(c.sum, cur)}{twd(c.sum)}</b></div>
         ))}
       </div>
     </section>
