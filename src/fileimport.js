@@ -103,6 +103,23 @@ const PROMPT = `你是旅遊助理。下面是一份或多份旅遊相關的檔�
 日期一律 YYYY-MM-DD，時間 HH:MM。年份不明時用最合理的年份。看不清楚或沒寫的就不要填，不要猜。
 不要輸出護照號碼、信用卡號或身分證字號。`
 
+// 常見機場代碼 → 國家，用來猜這趟去哪裡
+const AIRPORTS = {
+  JP: 'NRT HND KIX ITM UKB NGO CTS FUK OKA SDJ TAK MYJ KMQ KOJ HIJ OKJ KCZ TKS AOJ AXT HKD KMJ OIT KIJ ISG MMY TOY NGS FSZ HNA GAJ',
+  KR: 'ICN GMP PUS CJU TAE CJJ', TH: 'BKK DMK HKT CNX USM KBV', VN: 'SGN HAN DAD CXR PQC', HK: 'HKG', MO: 'MFM', SG: 'SIN',
+  MY: 'KUL PEN BKI', PH: 'MNL CEB', ID: 'CGK DPS', CN: 'PEK PKX PVG SHA CAN SZX', US: 'LAX SFO JFK SEA HNL GUM', GB: 'LHR LGW',
+  FR: 'CDG ORY NCE', DE: 'FRA MUC BER', IT: 'FCO MXP VCE', ES: 'MAD BCN', NL: 'AMS', AT: 'VIE', CH: 'ZRH GVA', CZ: 'PRG',
+  AU: 'SYD MEL BNE', NZ: 'AKL CHC', CA: 'YVR YYZ'
+}
+function guessCountries(flights) {
+  const out = []
+  for (const f of flights) for (const code of [f.to, f.from]) {
+    const c = Object.keys(AIRPORTS).find((k) => AIRPORTS[k].split(' ').includes(code))
+    if (c && !out.includes(c)) out.push(c)
+  }
+  return out
+}
+
 // 讀取使用者選的檔案。回傳和 Excel 匯入相同格式的資料
 export async function readTripFiles(files, onStage = () => {}) {
   // 只有一個 Excel，而且是我們認得的格式 → 不用 AI，直接讀
@@ -110,7 +127,7 @@ export async function readTripFiles(files, onStage = () => {}) {
     onStage('讀取 Excel…')
     try {
       const p = await parseTripExcel(files[0])
-      if (p.items.length || p.expenses.length || p.stays.length) return { ...p, flights: p.flights || [], source: 'excel', usedAI: false }
+      if (p.items.length || p.expenses.length || p.stays.length) return { ...p, flights: p.flights || [], countries: guessCountries(p.flights || []), source: 'excel', usedAI: false }
     } catch { /* 格式不同，改用 AI */ }
   }
   const total = files.reduce((a, f) => a + f.size, 0)

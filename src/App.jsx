@@ -183,7 +183,7 @@ function TripCard({ trip }) {
 }
 
 /* ---------- 新增 / 編輯旅程 ---------- */
-function TripForm({ trip, user, onClose }) {
+export function TripForm({ trip, user, onClose }) {
   const isNew = !trip.id
   const [f, setF] = useState({
     name: trip.name || '', countries: trip.countries || [], startDate: trip.startDate || '',
@@ -191,7 +191,42 @@ function TripForm({ trip, user, onClose }) {
   })
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState('')
+  const [parsed, setParsed] = useState(null)
+  const [withData, setWithData] = useState(true)
+  const [reading, setReading] = useState('')
+  const [fileNames, setFileNames] = useState('')
+  const counter = useCount()
   const set = (k, v) => setF((o) => ({ ...o, [k]: v }))
+
+  // 從檔案帶入：讀完自動填好欄位，行程等資料存檔時一起加入
+  const pickFiles = async (e) => {
+    const files = [...(e.target.files || [])]
+    e.target.value = ''
+    if (!files.length) return
+    const needsAI = !(files.length === 1 && /\.xlsx?$/i.test(files[0].name))
+    if (needsAI && counter.get() >= DAILY_LIMIT) return setErr(`今天的 AI 次數用完了（每天 ${DAILY_LIMIT} 次），明天再試，或改用 Excel。`)
+    setErr(''); setParsed(null); setFileNames(files.map((x) => x.name).join('、'))
+    setReading('讀取中…')
+    try {
+      const p = await readTripFiles(files, setReading)
+      if (p.usedAI) counter.bump()
+      const has = p.items.length || p.stays.length || p.flights.length || p.expenses.length
+      if (!has && !p.startDate) { setErr('沒有讀到旅程資料，換一個比較清楚的檔案或照片試試。'); setReading(''); return }
+      setF((o) => ({
+        ...o,
+        name: o.name.trim() ? o.name : (p.name || files[0].name.replace(/\.[^.]+$/, '')),
+        countries: p.countries?.length ? [...new Set([...o.countries, ...p.countries])] : o.countries,
+        startDate: p.startDate && (!o.startDate || p.startDate < o.startDate) ? p.startDate : o.startDate,
+        endDate: p.endDate && (!o.endDate || p.endDate > o.endDate) ? p.endDate : o.endDate,
+        travelers: p.travelers || o.travelers
+      }))
+      setParsed(has ? p : null)
+      setWithData(true)
+    } catch (ex) {
+      setErr(ex?.message && !/^\[|firebase|fetch/i.test(ex.message) ? ex.message : friendly(ex))
+    }
+    setReading('')
+  }
   const toggleCountry = (code) => set('countries', f.countries.includes(code) ? f.countries.filter((c) => c !== code) : [...f.countries, code])
 
   const pickCover = async (e) => {
@@ -207,14 +242,16 @@ function TripForm({ trip, user, onClose }) {
     setSaving(true)
     const data = { ...f, name: f.name.trim(), endDate, travelers: Number(f.travelers) || 1, updatedAt: serverTimestamp(), updatedBy: user.email }
     try {
+      let id = trip.id
       if (isNew) {
         const ref = await addDoc(collection(db, 'trips'), { ...data, createdAt: serverTimestamp(), createdBy: user.email })
-        onClose()
-        go(`/trip/${ref.id}`)
+        id = ref.id
       } else {
         await updateDoc(doc(db, 'trips', trip.id), data)
-        onClose()
       }
+      if (parsed && withData) await importTrip(parsed, { targetId: id, countries: data.countries }, user.email)
+      onClose()
+      if (isNew) go(`/trip/${id}`)
     } catch {
       setErr('儲存失敗，請檢查網路後再試一次')
       setSaving(false)
@@ -223,6 +260,33 @@ function TripForm({ trip, user, onClose }) {
 
   return (
     <Sheet title={isNew ? '新增旅程' : '編輯旅程'} onClose={onClose}>
+      <div className="from-file">
+        <label className={`btn wide ${reading ? 'disabled' : ''}`}>
+          <Icon name="doc" size={16} />{reading ? reading : '從檔案帶入（Excel、PDF、照片…）'}
+          <input type="file" accept={ACCEPT} multiple hidden disabled={!!reading} onChange={pickFiles} />
+        </label>
+        {!parsed && !reading && <span className="small muted">選行程表、訂房確認、機票或截圖，可一次選多個。讀完會自動填好下面的欄位。</span>}
+        {parsed && (
+          <div className="from-file-result">
+            <div className="small muted ellipsis">{fileNames}{parsed.usedAI ? '（AI 整理）' : ''}</div>
+            <label className="switch-label" style={{ minHeight: 36 }}>
+              <input type="checkbox" checked={withData} onChange={(e) => setWithData(e.target.checked)} />
+              存檔時{isNew ? '一併' : '加入'}：行程 {parsed.items.length}、住宿 {parsed.stays.length}、航班 {parsed.flights.length}、花費 {parsed.expenses.length}
+            </label>
+            {parsed.usedAI && (
+              <details className="small">
+                <summary className="muted">看讀到的內容</summary>
+                <p style={{ whiteSpace: 'pre-line', margin: '6px 0 0' }}>
+                  {[...parsed.flights.map((x) => `航班｜${x.date} ${x.from} ${x.dep} → ${x.to} ${x.arr}`),
+                    ...parsed.stays.map((x) => `住宿｜${x.checkIn}${x.checkOut ? `～${x.checkOut}` : ''} ${x.name}`),
+                    ...parsed.items.map((x) => `行程｜${x.date} ${x.time} ${x.title}`),
+                    ...parsed.expenses.map((x) => `花費｜${x.date} ${x.title} ${x.amount} ${x.currency}`)].join('\n')}
+                </p>
+              </details>
+            )}
+          </div>
+        )}
+      </div>
       <label className="field"><span>旅程名稱</span>
         <input value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="例如：名古屋 2026 冬天" />
       </label>
@@ -248,7 +312,7 @@ function TripForm({ trip, user, onClose }) {
         </div>
       </div>
       {err && <p className="error">{err}</p>}
-      <button className="btn primary wide" disabled={saving} onClick={save}>{saving ? '儲存中…' : '儲存'}</button>
+      <button className="btn primary wide" disabled={saving || !!reading} onClick={save}>{saving ? '儲存中…' : '儲存'}</button>
     </Sheet>
   )
 }
@@ -463,7 +527,7 @@ function Settings({ user }) {
           <p className="small">{user.email}</p>
           <button className="btn" onClick={() => signOut(auth)}>登出</button>
         </section>
-        <p className="small muted center-text">我們的旅行・版本 1.1</p>
+        <p className="small muted center-text">我們的旅行・版本 1.2</p>
       </main>
       {importing && <ImportSheet files={importing} user={user} onClose={() => setImporting(null)} />}
       {confirmRemove && (
