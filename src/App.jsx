@@ -14,6 +14,7 @@ import { TripPlan } from './plan.jsx'
 import { TripGuide } from './guide.jsx'
 import { TripPrep } from './prep.jsx'
 import { TripMore } from './bookings.jsx'
+import { PrintView } from './extras.jsx'
 import { TripMoney } from './money.jsx'
 import { TripShop } from './shop.jsx'
 import { parseTripExcel, importTrip, SUBCOLLECTIONS } from './seed.js'
@@ -269,6 +270,7 @@ function TripView({ id, tab, user }) {
   if (trip === null) return (
     <div className="center-screen"><p>找不到這趟旅程，可能已被刪除。</p><button className="btn" onClick={() => go('/')}>回旅程列表</button></div>
   )
+  if (tab === 'print') return <PrintView trip={trip} />
   const current = TABS.find((t) => t.id === tab) || TABS[0]
   return (
     <div className="page with-nav">
@@ -459,7 +461,7 @@ function Settings({ user }) {
           <p className="small">{user.email}</p>
           <button className="btn" onClick={() => signOut(auth)}>登出</button>
         </section>
-        <p className="small muted center-text">我們的旅行・版本 0.8（階段 8）</p>
+        <p className="small muted center-text">我們的旅行・版本 1.0（全部完成）</p>
       </main>
       {importing && <ImportSheet file={importing} user={user} onClose={() => setImporting(null)} />}
       {confirmRemove && (
