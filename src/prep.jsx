@@ -194,25 +194,49 @@ function Packing({ trip, packing, people, user }) {
       {packing && shown.length === 0 && <div className="card soon small"><p className="muted" style={{ margin: 0 }}>還沒有行李。可以到「常用清單」一鍵套用範本，例如「基本旅行」「冬季旅行」。</p></div>}
 
       {cats.map((c) => {
-        const rows = shown.filter((x) => (x.category || '其他') === c).sort((a, b) => (a.packed ? 1 : 0) - (b.packed ? 1 : 0) || (a.order ?? 0) - (b.order ?? 0))
+        const rows = shown.filter((x) => (x.category || '其他') === c)
         if (!rows.length) return null
-        return (
-          <section key={c} className="card list-card">
-            <div className="row between center-y cat-head"><b>{c}</b><span className="small muted">{rows.filter((x) => x.packed).length}/{rows.length}</span></div>
-            {rows.map((x) => (
-              <div key={x.id} className={`shop-row ${x.packed ? 'done' : ''}`}>
-                <button className={`check ${x.packed ? 'on' : ''}`} role="checkbox" aria-checked={!!x.packed} aria-label={`${x.name} ${x.packed ? '已打包' : '還沒打包'}`} onClick={() => toggle(x)}>{x.packed && <Icon name="tick" size={16} />}</button>
-                <button className="flex1 row-body" onClick={() => setEditing(x)}>
-                  <span className="shop-name">{x.name}{x.qty > 1 ? ` ×${x.qty}` : ''}</span>
-                  {owner === 'all' && <span className="small muted">{x.owner || SHARED}</span>}
-                </button>
-              </div>
-            ))}
-          </section>
-        )
+        return <PackCat key={c} cat={c} rows={rows} col={col} owner={owner} toggle={toggle} onEdit={setEditing} />
       })}
       {editing && <PackForm trip={trip} x={editing} owners={owners} onClose={() => setEditing(null)} />}
     </main>
+  )
+}
+
+/* 一個分類的行李：還沒打包的可以拖拉排序，打包好的排在最下面 */
+function PackCat({ cat, rows, col, owner, toggle, onEdit }) {
+  const todo = rows.filter((x) => !x.packed).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+  const done = rows.filter((x) => x.packed).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+  const reorder = async (from, to) => {
+    const a = [...todo]
+    const [m] = a.splice(from, 1)
+    a.splice(to, 0, m)
+    const b = writeBatch(db)
+    a.forEach((x, i) => { if (x.order !== (i + 1) * 10) b.update(doc(col, x.id), { order: (i + 1) * 10 }) })
+    await b.commit()
+  }
+  const ds = useDragSort(todo.length, reorder)
+  const row = (x, i) => {
+    const rp = x.packed ? null : ds.rowProps(i)
+    return (
+      <div key={x.id} ref={rp?.ref} style={rp?.style} className={`shop-row ${x.packed ? 'done' : 'sortable'} ${rp?.className || ''}`}>
+        <button className={`check ${x.packed ? 'on' : ''}`} role="checkbox" aria-checked={!!x.packed} aria-label={`${x.name} ${x.packed ? '已打包' : '還沒打包'}`} onClick={() => toggle(x)}>{x.packed && <Icon name="tick" size={16} />}</button>
+        <button className="flex1 row-body" onClick={() => onEdit(x)}>
+          <span className="shop-name">{x.name}{x.qty > 1 ? ` ×${x.qty}` : ''}</span>
+          {owner === 'all' && <span className="small muted">{x.owner || SHARED}</span>}
+        </button>
+        {!x.packed && todo.length > 1 && (
+          <span className="row-grip" {...ds.handleProps(i)} role="button" tabIndex={0} aria-label={`按住拖拉，調整「${x.name}」的順序`}><Icon name="grip" size={18} /></span>
+        )}
+      </div>
+    )
+  }
+  return (
+    <section className="card list-card">
+      <div className="row between center-y cat-head"><b>{cat}</b><span className="small muted">{done.length}/{rows.length}</span></div>
+      {todo.map((x, i) => row(x, i))}
+      {done.map((x) => row(x, -1))}
+    </section>
   )
 }
 

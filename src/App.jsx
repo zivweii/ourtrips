@@ -601,7 +601,7 @@ function Settings({ user }) {
           <p className="small">{user.email}</p>
           <button className="btn" onClick={() => signOut(auth)}>登出</button>
         </section>
-        <p className="small muted center-text">我們的旅行・版本 1.5.2</p>
+        <p className="small muted center-text">我們的旅行・版本 1.5.3</p>
       </main>
       {importing && <ImportSheet files={importing} user={user} onClose={() => setImporting(null)} />}
       {confirmRemove && (
