@@ -1,4 +1,5 @@
 import { useFamilyPeople, tripPeople } from './family.js'
+import { useDragSort } from './dragsort.js'
 import { useEffect, useMemo, useState } from 'react'
 import { collection, doc, addDoc, updateDoc, deleteDoc, writeBatch, onSnapshot, serverTimestamp } from 'firebase/firestore'
 import { db } from './firebase.js'
@@ -49,7 +50,8 @@ function Todos({ trip, todos, people, user }) {
   const [editing, setEditing] = useState(null)
   const [showDone, setShowDone] = useState(false)
   const col = collection(db, 'trips', trip.id, 'todos')
-  const pending = (todos || []).filter((t) => !t.done).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || (a.order ?? 0) - (b.order ?? 0))
+  // 順序：按照拖拉排好的順序（新加的排最後）
+  const pending = (todos || []).filter((t) => !t.done).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
   const done = (todos || []).filter((t) => t.done)
   const add = async (e) => {
     e.preventDefault()
@@ -59,6 +61,15 @@ function Todos({ trip, todos, people, user }) {
     await addDoc(col, { text: v, due: '', assignee: '', done: false, order: Date.now() % 1e7, createdBy: user.email })
   }
   const toggle = (t) => updateDoc(doc(col, t.id), { done: !t.done, doneBy: !t.done ? user.email : '' })
+  const reorder = async (from, to) => {
+    const a = [...pending]
+    const [m] = a.splice(from, 1)
+    a.splice(to, 0, m)
+    const b = writeBatch(db)
+    a.forEach((t, i) => { if (t.order !== (i + 1) * 10) b.update(doc(col, t.id), { order: (i + 1) * 10 }) })
+    await b.commit()
+  }
+  const ds = useDragSort(pending.length, reorder)
   const today = todayStr()
   const dueLabel = (d) => {
     if (!d) return ''
@@ -76,8 +87,10 @@ function Todos({ trip, todos, people, user }) {
       {todos && pending.length === 0 && <div className="card soon small"><p className="muted" style={{ margin: 0 }}>{done.length ? '全部完成了！' : '還沒有待辦。也可以到「常用清單」套用「出國」範本，一次加入常見的出發前待辦。'}</p></div>}
       {pending.length > 0 && (
         <section className="card list-card">
-          {pending.map((t) => (
-            <div key={t.id} className="shop-row">
+          {pending.map((t, i) => {
+            const rp = ds.rowProps(i)
+            return (
+            <div key={t.id} ref={rp.ref} style={rp.style} className={`shop-row sortable ${rp.className}`}>
               <button className="check" role="checkbox" aria-checked="false" aria-label={`完成：${t.text}`} onClick={() => toggle(t)} />
               <button className="flex1 row-body" onClick={() => setEditing(t)}>
                 <span className="shop-name">{t.text}</span>
@@ -88,8 +101,12 @@ function Todos({ trip, todos, people, user }) {
                   </span>
                 )}
               </button>
+              {pending.length > 1 && (
+                <span className="row-grip" {...ds.handleProps(i)} role="button" tabIndex={0} aria-label={`按住拖拉，調整「${t.text}」的順序`}><Icon name="grip" size={18} /></span>
+              )}
             </div>
-          ))}
+            )
+          })}
         </section>
       )}
       {done.length > 0 && (
