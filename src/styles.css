@@ -403,3 +403,18 @@ details summary { cursor: pointer; padding: 6px 0; }
 .link-btn { border: 0; background: none; color: var(--muted); text-decoration: underline; padding: 0; text-align: left; cursor: pointer; }
 .cost-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
 .cost-parts > span { grid-column: 1 / -1; }
+/* 年度紀錄照片 */
+.photo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.photo-cell { position: relative; aspect-ratio: 1; }
+.photo-btn { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 12px; overflow: hidden; cursor: zoom-in; background: var(--soft); }
+.photo-btn img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-badge { position: absolute; left: 6px; top: 6px; font-size: 11px; background: rgba(0,0,0,0.6); color: #fff; border-radius: 6px; padding: 2px 6px; }
+.photo-x { position: absolute; right: 6px; top: 6px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: rgba(0,0,0,0.55); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.photo-add { aspect-ratio: 1; border: 1.5px dashed var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--muted); cursor: pointer; text-align: center; padding: 4px; }
+.photo-add.disabled { opacity: 0.6; cursor: default; }
+.lightbox { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,0.92); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px 12px 90px; }
+.lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+.lightbox-bar { position: absolute; bottom: 20px; left: 0; right: 0; display: flex; align-items: center; justify-content: center; gap: 12px; color: #fff; }
+.lightbox-bar .icon-btn { background: rgba(255,255,255,0.12); color: #fff; border-color: transparent; }
+.lightbox-bar .icon-btn:disabled { opacity: 0.3; }
+.lightbox-bar .btn { color: var(--text); background: #fff; }

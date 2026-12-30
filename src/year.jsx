@@ -3,7 +3,7 @@ import { collection, doc, addDoc, updateDoc, deleteDoc, setDoc, getDocs, onSnaps
 import { db } from './firebase.js'
 import { Icon } from './icons.jsx'
 import { Sheet, Confirm } from './ui.jsx'
-import { fmtRange, tripLength, daysBetween, addDays, todayStr, getRate } from './util.js'
+import { fmtRange, tripLength, daysBetween, addDays, todayStr, getRate, compressImage } from './util.js'
 import { searchPlace } from './map.jsx'
 import { useFamilyPeople, tripPeople } from './family.js'
 import { byCode } from './countries.js'
@@ -13,6 +13,8 @@ import { useCount, DAILY_LIMIT } from './ai.jsx'
 /* ================= 年度紀錄 ================= */
 
 const COST_PARTS = [['transport', '交通'], ['stay', '住宿'], ['food', '吃'], ['fun', '玩'], ['shop', '購物']]
+// 只接受 http 開頭的連結
+const cleanUrl = (u) => { const v = (u || '').trim(); return /^https?:\/\//i.test(v) ? v : v ? `https://${v}` : '' }
 const nt = (n) => `NT$${Math.round(Number(n) || 0).toLocaleString('en-US')}`
 const go = (path) => { location.hash = path }
 
@@ -169,7 +171,7 @@ export function HomeSwitch({ active }) {
 }
 
 // 補充資料只取這幾個欄位，不會蓋掉旅程本身的資料
-const pick = (o) => (o ? { note: o.note || '', hidden: !!o.hidden, albumUrl: o.albumUrl || '', ...(o.cover ? { cover: o.cover } : {}) } : {})
+const pick = (o) => (o ? { note: o.note || '', hidden: !!o.hidden, albumUrl: o.albumUrl || '', photoCount: o.photoCount || 0, ...(o.cover ? { cover: o.cover } : {}) } : {})
 function placeNames(x) { return x.fromTrip ? (x.countries || []).join('・') : (x.places || []).map((p) => p.name).join('・') }
 
 function YearCard({ x, onOpen }) {
@@ -212,10 +214,12 @@ function YearView({ x, user, onClose, onEdit }) {
         <div className="field"><span>大約花費</span><div><b>{nt(x.cost)}</b>{parts.length > 0 && <span className="small muted">　{parts.map(([k, l]) => `${l} ${nt(x.costParts[k])}`).join('・')}</span>}</div></div>
       )}
       {x.note && <div className="field"><span>一句話心得</span><div>{x.note}</div></div>}
+      <PhotoStrip x={x} user={user} />
+      {x.albumUrl && <a className="btn" href={x.albumUrl} target="_blank" rel="noopener noreferrer"><Icon name="camera" size={16} />看完整相簿</a>}
       {x.fromTrip ? (
         <>
           <a className="btn primary" href={`#/trip/${x.tripId}`}><Icon name="calendar" size={16} />打開完整行程</a>
-          <button className="btn" onClick={onEdit}><Icon name="edit" size={16} />寫一句話心得</button>
+          <button className="btn" onClick={onEdit}><Icon name="edit" size={16} />寫心得、放相簿連結</button>
           <button className="btn danger-text" onClick={() => { setHidden(!x.hidden); onClose() }}>{x.hidden ? '放回年度紀錄' : '不要放在年度紀錄（隱藏）'}</button>
         </>
       ) : <button className="btn" onClick={onEdit}><Icon name="edit" size={16} />修改</button>}
@@ -230,7 +234,7 @@ function YearForm({ x, user, onClose, onSaved }) {
   const [f, setF] = useState(() => ({
     title: x.title || '', startDate: x.startDate || todayStr(), endDate: x.endDate || x.startDate || todayStr(),
     scope: x.scope || 'domestic', people: x.people || null, places: x.places || [], plan: x.plan || [],
-    stays: x.stays?.length ? x.stays : [{ name: '', url: '' }], cost: x.cost ?? '', costParts: x.costParts || {}, note: x.note || ''
+    stays: x.stays?.length ? x.stays : [{ name: '', url: '' }], cost: x.cost ?? '', costParts: x.costParts || {}, note: x.note || '', albumUrl: x.albumUrl || ''
   }))
   const set = (k, v) => setF((o) => ({ ...o, [k]: v }))
   const people = f.people || fam
@@ -276,14 +280,15 @@ function YearForm({ x, user, onClose, onSaved }) {
   const saveNote = async () => {
     setSaving(true)
     try {
-      await setDoc(doc(db, 'yearlog', x.id), { fromTrip: true, tripId: x.tripId, note: f.note.trim(), updatedBy: user.email, updatedAt: serverTimestamp() }, { merge: true })
+      await setDoc(doc(db, 'yearlog', x.id), { fromTrip: true, tripId: x.tripId, note: f.note.trim(), albumUrl: cleanUrl(f.albumUrl), updatedBy: user.email, updatedAt: serverTimestamp() }, { merge: true })
       onSaved(x.id)
     } catch { setErr('儲存沒有成功，請檢查網路後再試一次'); setSaving(false) }
   }
   if (x.fromTrip) return (
     <Sheet title={x.title} onClose={onClose}>
-      <p className="small muted" style={{ margin: 0 }}>日期、地點、住宿、花費會從「出國旅程」自動帶入，要修改請到那趟旅程。這裡可以寫一句話心得，只會存在年度紀錄。</p>
+      <p className="small muted" style={{ margin: 0 }}>日期、地點、住宿、花費會從「出國旅程」自動帶入，要修改請到那趟旅程。這裡的心得和相簿連結只會存在年度紀錄。</p>
       <label className="field"><span>一句話心得</span><input value={f.note} onChange={(e) => set('note', e.target.value)} placeholder="例如：第一次看到雪，大家都好開心" /></label>
+      <label className="field"><span>Google 相簿連結（可不填）</span><input value={f.albumUrl} onChange={(e) => set('albumUrl', e.target.value)} placeholder="在 Google 相簿按「分享」→「建立連結」，貼在這裡" inputMode="url" /></label>
       {err && <p className="error">{err}</p>}
       <button className="btn primary" disabled={saving} onClick={saveNote}>{saving ? '儲存中…' : '儲存'}</button>
     </Sheet>
@@ -323,7 +328,7 @@ function YearForm({ x, user, onClose, onSaved }) {
       stays: f.stays.filter((s) => s.name.trim() || s.url.trim()).map((s) => ({ name: s.name.trim(), url: s.url.trim() })),
       cost: f.cost === '' ? null : Number(f.cost) || 0,
       costParts: Object.fromEntries(COST_PARTS.map(([k]) => [k, Number(f.costParts[k]) || 0]).filter(([, v]) => v > 0)),
-      note: f.note.trim(), updatedBy: user.email, updatedAt: serverTimestamp()
+      note: f.note.trim(), albumUrl: cleanUrl(f.albumUrl), updatedBy: user.email, updatedAt: serverTimestamp()
     }
     try {
       if (isNew) {
@@ -335,7 +340,11 @@ function YearForm({ x, user, onClose, onSaved }) {
       }
     } catch { setErr('儲存沒有成功，請檢查網路後再試一次'); setSaving(false) }
   }
-  const remove = async () => { await deleteDoc(doc(db, 'yearlog', x.id)); onClose() }
+  const remove = async () => {
+    const ps = await getDocs(collection(db, 'yearlog', x.id, 'photos')).catch(() => null)
+    if (ps) await Promise.all(ps.docs.map((d) => deleteDoc(d.ref)))
+    await deleteDoc(doc(db, 'yearlog', x.id)); onClose()
+  }
 
   return (
     <Sheet title={isNew ? '新增一趟' : '修改'} onClose={onClose}>
@@ -398,10 +407,135 @@ function YearForm({ x, user, onClose, onSaved }) {
           ))}<span className="small muted">有填分類的話，總額會自動加總。</span></div>}
       </div>
       <label className="field"><span>一句話心得（可不填）</span><input value={f.note} onChange={(e) => set('note', e.target.value)} placeholder="例如：太魯閣步道超美，下次還要去" /></label>
+      <label className="field"><span>Google 相簿連結（可不填）</span><input value={f.albumUrl} onChange={(e) => set('albumUrl', e.target.value)} placeholder="在 Google 相簿按「分享」→「建立連結」，貼在這裡" inputMode="url" /></label>
+      {isNew && <p className="small muted" style={{ margin: 0 }}>照片在儲存之後，打開這一趟就可以加。</p>}
       {err && <p className="error">{err}</p>}
       <button className="btn primary" disabled={saving} onClick={save}>{saving ? '儲存中…' : '儲存'}</button>
       {!isNew && <button className="btn danger-text" onClick={() => setConfirmDel(true)}><Icon name="trash" size={16} />刪除這一趟</button>}
-      {confirmDel && <Confirm title="刪除這一趟？" message={`「${x.title}」的紀錄會被刪除，刪除後無法復原。`} okText="刪除" danger onOk={remove} onCancel={() => setConfirmDel(false)} />}
+      {confirmDel && <Confirm title="刪除這一趟？" message={`「${x.title}」的紀錄和照片都會被刪除，刪除後無法復原。`} okText="刪除" danger onOk={remove} onCancel={() => setConfirmDel(false)} />}
     </Sheet>
+  )
+}
+
+/* ---------- 照片：每趟最多 6 張，自動縮小；第一張是封面 ---------- */
+const MAX_PHOTOS = 6
+function usePhotos(id) {
+  const [list, setList] = useState(null)
+  useEffect(() => onSnapshot(collection(db, 'yearlog', id, 'photos'),
+    (s) => setList(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))),
+    () => setList([])), [id])
+  return list
+}
+// 卡片用的小封面（另外存一份很小的，列表才會快）
+const thumb = (dataUrl) => new Promise((resolve) => {
+  const img = new Image()
+  img.onload = () => {
+    const s = Math.min(1, 240 / Math.max(img.width, img.height))
+    const c = document.createElement('canvas')
+    c.width = Math.round(img.width * s); c.height = Math.round(img.height * s)
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+    resolve(c.toDataURL('image/jpeg', 0.7))
+  }
+  img.onerror = () => resolve('')
+  img.src = dataUrl
+})
+
+function PhotoStrip({ x, user }) {
+  const photos = usePhotos(x.id)
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState('')
+  const [open, setOpen] = useState(-1)
+  const [del, setDel] = useState(null)
+  const parent = doc(db, 'yearlog', x.id)
+  const base = x.fromTrip ? { fromTrip: true, tripId: x.tripId } : {}
+  // 封面和張數跟著照片更新
+  const syncCover = async (list) => {
+    const first = list[0]
+    await setDoc(parent, { ...base, cover: first ? await thumb(first.data) : '', photoCount: list.length, updatedBy: user.email }, { merge: true })
+  }
+  const add = async (e) => {
+    const files = [...(e.target.files || [])]
+    e.target.value = ''
+    if (!files.length || !photos) return
+    const room = MAX_PHOTOS - photos.length
+    const use = files.slice(0, room)
+    setMsg(files.length > room ? `每趟最多 ${MAX_PHOTOS} 張，只加入了前 ${room} 張。` : '')
+    let order = photos.length ? Math.max(...photos.map((p) => p.order ?? 0)) + 1 : 0
+    const added = []
+    let failed = 0
+    for (let i = 0; i < use.length; i++) {
+      setBusy(`處理第 ${i + 1}／${use.length} 張…`)
+      try {
+        const data = await compressImage(use[i], 1280, 0.72)
+        const ref = await addDoc(collection(db, 'yearlog', x.id, 'photos'), { data, order, by: user.email, createdAt: serverTimestamp() })
+        added.push({ id: ref.id, data, order }); order++
+      } catch { failed++ }
+    }
+    if (failed) setMsg(`有 ${failed} 張讀不出來（可能是 HEIC 格式），請先轉成 JPG 再上傳。`)
+    await syncCover([...photos, ...added])
+    setBusy('')
+  }
+  const remove = async (p) => {
+    setDel(null)
+    await deleteDoc(doc(db, 'yearlog', x.id, 'photos', p.id))
+    await syncCover(photos.filter((q) => q.id !== p.id))
+  }
+  const makeCover = async (p) => {
+    const min = Math.min(...photos.map((q) => q.order ?? 0))
+    await updateDoc(doc(db, 'yearlog', x.id, 'photos', p.id), { order: min - 1 })
+    await syncCover([p, ...photos.filter((q) => q.id !== p.id)])
+  }
+  if (photos === null) return <div className="field"><span>照片</span><p className="small muted" style={{ margin: 0 }}>讀取中…</p></div>
+  return (
+    <div className="field"><span>照片（{photos.length}／{MAX_PHOTOS}，第一張是封面）</span>
+      <div className="photo-grid">
+        {photos.map((p, i) => (
+          <div key={p.id} className="photo-cell">
+            <button className="photo-btn" onClick={() => setOpen(i)} aria-label={`放大第 ${i + 1} 張照片`}><img src={p.data} alt="" /></button>
+            {i === 0 && <span className="photo-badge">封面</span>}
+            <button className="photo-x" aria-label={`刪除第 ${i + 1} 張照片`} onClick={() => setDel(p)}><Icon name="close" size={14} /></button>
+          </div>
+        ))}
+        {photos.length < MAX_PHOTOS && (
+          <label className={`photo-add ${busy ? 'disabled' : ''}`}>
+            <Icon name="camera" size={22} /><span className="small">{busy || '加照片'}</span>
+            <input type="file" accept="image/*" multiple hidden disabled={!!busy} onChange={add} />
+          </label>
+        )}
+      </div>
+      {msg && <span className="small muted">{msg}</span>}
+      {open >= 0 && photos[open] && (
+        <Lightbox photos={photos} index={open} setIndex={setOpen} onCover={makeCover} />
+      )}
+      {del && <Confirm title="刪除這張照片？" message="刪除後無法復原（Google 相簿裡的原圖不受影響）。" okText="刪除" danger onOk={() => remove(del)} onCancel={() => setDel(null)} />}
+    </div>
+  )
+}
+
+function Lightbox({ photos, index, setIndex, onCover }) {
+  const p = photos[index]
+  useEffect(() => {
+    const k = (e) => {
+      if (e.key === 'Escape') setIndex(-1)
+      if (e.key === 'ArrowRight') setIndex(Math.min(photos.length - 1, index + 1))
+      if (e.key === 'ArrowLeft') setIndex(Math.max(0, index - 1))
+    }
+    addEventListener('keydown', k)
+    return () => removeEventListener('keydown', k)
+  }, [index, photos.length])
+  const [x0, setX0] = useState(null)
+  return (
+    <div className="lightbox" role="dialog" aria-modal="true" aria-label="照片" onClick={(e) => e.target === e.currentTarget && setIndex(-1)}
+      onTouchStart={(e) => setX0(e.touches[0].clientX)}
+      onTouchEnd={(e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (dx < -50) setIndex(Math.min(photos.length - 1, index + 1)); if (dx > 50) setIndex(Math.max(0, index - 1)); setX0(null) }}>
+      <img src={p.data} alt="" />
+      <div className="lightbox-bar">
+        <button className="icon-btn" aria-label="上一張" disabled={index === 0} onClick={() => setIndex(index - 1)}><Icon name="chevronLeft" /></button>
+        <span className="small">{index + 1} / {photos.length}</span>
+        {index > 0 && <button className="btn small" onClick={() => { onCover(p); setIndex(0) }}>設為封面</button>}
+        <button className="icon-btn" aria-label="下一張" disabled={index === photos.length - 1} onClick={() => setIndex(index + 1)}><Icon name="chevronRight" /></button>
+        <button className="icon-btn" aria-label="關閉" onClick={() => setIndex(-1)}><Icon name="close" /></button>
+      </div>
+    </div>
   )
 }
