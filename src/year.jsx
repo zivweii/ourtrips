@@ -4,7 +4,7 @@ import { db } from './firebase.js'
 import { Icon } from './icons.jsx'
 import { Sheet, Confirm } from './ui.jsx'
 import { fmtRange, tripLength, daysBetween, addDays, todayStr, getRate, compressImage } from './util.js'
-import { searchPlace } from './map.jsx'
+import { searchPlace, RouteMap } from './map.jsx'
 import { useFamilyPeople, tripPeople } from './family.js'
 import { byCode } from './countries.js'
 import { readTripFiles, ACCEPT } from './fileimport.js'
@@ -94,21 +94,27 @@ function useOverlays() {
   return map
 }
 
-export function YearPage({ user, year }) {
-  const y = Number(year) || Number(todayStr().slice(0, 4))
+// 一年的所有紀錄：自己記的 + 出國旅程（加上補充），新到舊
+function useYearEntries(y) {
   const fam = useFamilyPeople()
   const own = useYearLog(y)
   const trips = useOverseas(y, fam)
   const overlays = useOverlays()
+  const list = own && trips ? [...own.filter((x) => !x.fromTrip), ...trips.map((t) => ({ ...t, ...pick(overlays[t.id]) }))] : null
+  const all = useMemo(() => (list || []).slice().sort((a, b) => (b.startDate || '').localeCompare(a.startDate || '')), [own, trips, overlays])
+  return { loading: list === null, all, sorted: all.filter((x) => !x.hidden), hidden: all.filter((x) => x.hidden) }
+}
+const daysOf = (x) => (x.startDate ? daysBetween(x.startDate, x.endDate || x.startDate) + 1 : 0)
+
+export function YearPage({ user, year }) {
+  const y = Number(year) || Number(todayStr().slice(0, 4))
+  const { loading, all, sorted, hidden } = useYearEntries(y)
+  const list = loading ? null : all
   const [editing, setEditing] = useState(null)
   const [viewing, setViewing] = useState(null)
   const [showHidden, setShowHidden] = useState(false)
-  const list = own && trips ? [...own.filter((x) => !x.fromTrip), ...trips.map((t) => ({ ...t, ...pick(overlays[t.id]) }))] : null
-  const all = useMemo(() => (list || []).slice().sort((a, b) => (b.startDate || '').localeCompare(a.startDate || '')), [own, trips, overlays])
-  const sorted = all.filter((x) => !x.hidden)
-  const hidden = all.filter((x) => x.hidden)
   const total = sorted.reduce((s, x) => s + (Number(x.cost) || 0), 0)
-  const days = sorted.reduce((s, x) => s + (x.startDate ? daysBetween(x.startDate, x.endDate || x.startDate) + 1 : 0), 0)
+  const days = sorted.reduce((s, x) => s + daysOf(x), 0)
   const current = viewing && all.find((x) => x.id === viewing)
 
   return (
@@ -152,6 +158,7 @@ export function YearPage({ user, year }) {
           <button className="link-btn small center-text" onClick={() => setShowHidden(!showHidden)}>{showHidden ? '收起' : `已隱藏 ${hidden.length} 趟出國旅程`}</button>
         )}
         {showHidden && hidden.map((x) => <YearCard key={x.id} x={x} onOpen={() => setViewing(x.id)} />)}
+        {sorted.length > 0 && <a className="btn primary review-btn" href={`#/year/${y}/review`}><Icon name="chart" size={16} />{y} 整年回顧</a>}
       </main>
 
       {current && <YearView x={current} user={user} onClose={() => setViewing(null)} onEdit={() => { setEditing(current); setViewing(null) }} />}
@@ -512,7 +519,7 @@ function PhotoStrip({ x, user }) {
   )
 }
 
-function Lightbox({ photos, index, setIndex, onCover }) {
+function Lightbox({ photos, index, setIndex, onCover, caption }) {
   const p = photos[index]
   useEffect(() => {
     const k = (e) => {
@@ -531,11 +538,127 @@ function Lightbox({ photos, index, setIndex, onCover }) {
       <img src={p.data} alt="" />
       <div className="lightbox-bar">
         <button className="icon-btn" aria-label="上一張" disabled={index === 0} onClick={() => setIndex(index - 1)}><Icon name="chevronLeft" /></button>
-        <span className="small">{index + 1} / {photos.length}</span>
-        {index > 0 && <button className="btn small" onClick={() => { onCover(p); setIndex(0) }}>設為封面</button>}
+        <span className="small">{caption ? `${caption}　` : ''}{index + 1} / {photos.length}</span>
+        {index > 0 && onCover && <button className="btn small" onClick={() => { onCover(p); setIndex(0) }}>設為封面</button>}
         <button className="icon-btn" aria-label="下一張" disabled={index === photos.length - 1} onClick={() => setIndex(index + 1)}><Icon name="chevronRight" /></button>
         <button className="icon-btn" aria-label="關閉" onClick={() => setIndex(-1)}><Icon name="close" /></button>
       </div>
+    </div>
+  )
+}
+
+/* ---------- 整年回顧 ---------- */
+export function YearReview({ year }) {
+  const y = Number(year) || Number(todayStr().slice(0, 4))
+  const { loading, sorted } = useYearEntries(y)
+  const asc = sorted.slice().reverse()
+  const [photos, setPhotos] = useState(null)
+  const [open, setOpen] = useState(-1)
+  // 照片牆：把每一趟的照片讀進來
+  useEffect(() => {
+    if (loading) return
+    let alive = true
+    Promise.all(asc.filter((x) => x.photoCount > 0).map((x) =>
+      getDocs(collection(db, 'yearlog', x.id, 'photos')).then((q) => q.docs.map((d) => ({ id: d.id, ...d.data(), trip: x.title, start: x.startDate }))
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))).catch(() => [])
+    )).then((r) => alive && setPhotos(r.flat()))
+    return () => { alive = false }
+  }, [loading, asc.map((x) => `${x.id}:${x.photoCount || 0}`).join(',')])
+
+  if (loading) return <div className="page"><p className="small muted center-text">讀取中…</p></div>
+  const dom = asc.filter((x) => x.scope !== 'overseas')
+  const abroad = asc.filter((x) => x.scope === 'overseas')
+  const days = asc.reduce((s, x) => s + daysOf(x), 0)
+  const nights = asc.reduce((s, x) => s + Math.max(0, daysOf(x) - 1), 0)
+  const cost = asc.reduce((s, x) => s + (Number(x.cost) || 0), 0)
+  const countries = [...new Set(abroad.flatMap((x) => x.countries?.length ? x.countries : (x.places || []).map((p) => p.name)))]
+  const spots = [...new Set(dom.flatMap((x) => (x.places || []).map((p) => p.name)))]
+  const months = Array.from({ length: 12 }, (_, i) => asc.filter((x) => Number((x.startDate || '').slice(5, 7)) === i + 1))
+  const busiest = Math.max(...months.map((m) => m.length))
+  const points = asc.flatMap((x) => (x.places || []).filter((p) => Number.isFinite(p.lat)).map((p) => ({
+    lat: p.lat, lng: p.lng, label: Number(x.startDate.slice(5, 7)), title: `${x.title}・${p.name}`, cls: x.scope === 'overseas' ? 'abroad' : ''
+  })))
+  const notes = asc.filter((x) => x.note)
+
+  return (
+    <div className="page review-page">
+      <div className="row between center-y no-print">
+        <a className="back-link" href={`#/year/${y}`}><Icon name="chevronLeft" size={18} />{y} 年度紀錄</a>
+        {asc.length > 0 && <button className="btn small" onClick={() => window.print()}><Icon name="doc" size={14} />列印／存成 PDF</button>}
+      </div>
+      <header className="review-title">
+        <div className="eyebrow">全家的出遊紀錄</div>
+        <h1>{y} 整年回顧</h1>
+      </header>
+
+      {asc.length === 0 ? (
+        <div className="empty"><p>{y} 年還沒有紀錄。</p><a className="btn" href={`#/year/${y}`}>回到 {y} 年</a></div>
+      ) : (
+        <main className="stack">
+          <section className="card">
+            <div className="review-total"><span className="small muted">這一年大約花了</span><b>{nt(cost)}</b></div>
+            <div className="stat-row four">
+              <div><b>{asc.length}</b><span>趟（國內 {dom.length}・國外 {abroad.length}）</span></div>
+              <div><b>{days}</b><span>天</span></div>
+              <div><b>{nights}</b><span>晚</span></div>
+              <div><b>{countries.length + spots.length}</b><span>個地方</span></div>
+            </div>
+            {(countries.length > 0 || spots.length > 0) && (
+              <p className="small muted" style={{ margin: '8px 0 0' }}>
+                {countries.length > 0 && <>國外：{countries.join('、')}</>}{countries.length > 0 && spots.length > 0 && <br />}
+                {spots.length > 0 && <>國內：{spots.join('、')}</>}
+              </p>
+            )}
+          </section>
+
+          <section className="card">
+            <h2 className="card-title">每月時間軸</h2>
+            <ol className="month-line">
+              {months.map((m, i) => (
+                <li key={i} className={m.length ? '' : 'empty-month'}>
+                  <span className="month-num">{i + 1} 月</span>
+                  <span className="month-bar"><i style={{ width: busiest ? `${(m.length / busiest) * 100}%` : 0 }} /></span>
+                  <span className="month-trips">{m.length ? m.map((x) => (
+                    <span key={x.id} className={`month-chip ${x.scope === 'overseas' ? 'abroad' : ''}`}>{x.title}<small>　{(x.startDate || '').slice(5).replace('-', '/')}・{daysOf(x)} 天</small></span>
+                  )) : <span className="muted small">—</span>}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          {points.length > 0 && (
+            <section className="card">
+              <h2 className="card-title">去過的地方</h2>
+              <RouteMap groups={[{ points, line: false }]} center={[23.7, 121]} zoom={6} height={300} />
+              <p className="small muted" style={{ margin: '8px 0 0' }}>點上的數字是月份；黑色是國內、白色是國外。</p>
+            </section>
+          )}
+
+          {photos && photos.length > 0 && (
+            <section className="card">
+              <h2 className="card-title">照片牆</h2>
+              <div className="photo-wall">
+                {photos.map((p, i) => (
+                  <button key={p.id} className="photo-btn" onClick={() => setOpen(i)} aria-label={`放大 ${p.trip} 的照片`}><img src={p.data} alt={p.trip} loading="lazy" /></button>
+                ))}
+              </div>
+              {open >= 0 && photos[open] && <Lightbox photos={photos} index={open} setIndex={setOpen} caption={photos[open].trip} />}
+            </section>
+          )}
+
+          {notes.length > 0 && (
+            <section className="card">
+              <h2 className="card-title">一句話心得</h2>
+              <ul className="note-list">{notes.map((x) => <li key={x.id}><b>{x.title}</b><span>{x.note}</span></li>)}</ul>
+            </section>
+          )}
+
+          <div className="row gap10 no-print">
+            <a className="btn flex1" href={`#/year/${y}`}>回到 {y} 年列表</a>
+            <a className="btn primary flex1" href={`#/year/${y + 1}`}>接著記 {y + 1} 年<Icon name="chevronRight" size={16} /></a>
+          </div>
+        </main>
+      )}
     </div>
   )
 }

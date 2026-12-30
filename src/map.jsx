@@ -6,10 +6,10 @@ import 'leaflet/dist/leaflet.css'
 const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
 
-function pinIcon(label, dim) {
+function pinIcon(label, dim, cls) {
   return L.divIcon({
     className: 'pin-wrap',
-    html: `<span class="pin${dim ? ' dim' : ''}">${label}</span>`,
+    html: `<span class="pin${dim ? ' dim' : ''}${cls ? ` ${cls}` : ''}">${label}</span>`,
     iconSize: [26, 26],
     iconAnchor: [13, 13]
   })
@@ -41,16 +41,16 @@ export function RouteMap({ groups, center = [36.2, 138.25], zoom = 5, height = 2
     const all = []
     groups.forEach((g) => {
       const pts = g.points.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
-      if (pts.length > 1) {
+      if (pts.length > 1 && g.line !== false) {
         L.polyline(pts.map((p) => [p.lat, p.lng]), { color: g.dim ? '#9CA3AF' : '#1F2937', weight: 2.5, dashArray: '6 5', opacity: 0.9 }).addTo(layer.current)
       }
       pts.forEach((p) => {
-        L.marker([p.lat, p.lng], { icon: pinIcon(p.label, g.dim), title: p.title, keyboard: false })
+        L.marker([p.lat, p.lng], { icon: pinIcon(p.label, g.dim, p.cls || g.cls), title: p.title, keyboard: false })
           .bindTooltip(p.title, { direction: 'top', offset: [0, -12] }).addTo(layer.current)
         all.push([p.lat, p.lng])
       })
     })
-    if (all.length === 1) m.setView(all[0], 14)
+    if (all.length === 1) m.setView(all[0], 10)
     else if (all.length > 1) m.fitBounds(all, { padding: [28, 28], maxZoom: 15 })
     else m.setView(center, zoom)
     setTimeout(() => m.invalidateSize(), 50)

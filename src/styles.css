@@ -418,3 +418,31 @@ details summary { cursor: pointer; padding: 6px 0; }
 .lightbox-bar .icon-btn { background: rgba(255,255,255,0.12); color: #fff; border-color: transparent; }
 .lightbox-bar .icon-btn:disabled { opacity: 0.3; }
 .lightbox-bar .btn { color: var(--text); background: #fff; }
+/* 整年回顧 */
+.pin.abroad { background: #fff; color: #1F2937; border-color: #1F2937; }
+.review-btn { margin-top: 6px; }
+.back-link { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: none; font-size: 14px; padding: 6px 0; }
+.review-title { padding: 10px 4px 16px; }
+.review-total { display: flex; flex-direction: column; align-items: center; padding: 6px 0 10px; }
+.review-total b { font-size: 32px; letter-spacing: 0.01em; }
+.review-page .stat-row.four span { text-align: center; padding: 0 4px; }
+.month-line { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; }
+.month-line li { display: grid; grid-template-columns: 44px 60px 1fr; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line2, var(--line)); }
+.month-line li:first-child { border-top: 0; }
+.month-num { font-size: 13px; font-weight: 600; }
+.empty-month .month-num { color: var(--muted); font-weight: 400; }
+.month-bar { height: 6px; background: var(--soft); border-radius: 3px; overflow: hidden; }
+.month-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.month-trips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.month-chip { font-size: 13px; background: var(--accent); color: var(--bg); border-radius: 8px; padding: 4px 8px; }
+.month-chip.abroad { background: var(--card); color: var(--text); border: 1px solid var(--accent); }
+.month-chip small { opacity: 0.75; font-size: 11px; }
+.photo-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.photo-wall .photo-btn { aspect-ratio: 1; border-radius: 8px; }
+.note-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.note-list li { display: flex; flex-direction: column; gap: 2px; }
+.note-list b { font-size: 13px; color: var(--muted); font-weight: 600; }
+@media print {
+  .review-page .card { break-inside: avoid; box-shadow: none; border: 1px solid #ddd; }
+  .review-page .route-map { height: 260px !important; }
+}

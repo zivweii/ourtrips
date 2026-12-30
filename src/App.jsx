@@ -18,7 +18,7 @@ import { PrintView } from './extras.jsx'
 import { TripMoney } from './money.jsx'
 import { TripShop } from './shop.jsx'
 import { saveFamilyPeople } from './family.js'
-import { YearPage, HomeSwitch } from './year.jsx'
+import { YearPage, YearReview, HomeSwitch } from './year.jsx'
 import { importTrip, SUBCOLLECTIONS, shiftParsed, findOutside, shiftTripDates, daysBetween } from './seed.js'
 import { readTripFiles, ACCEPT } from './fileimport.js'
 import { useCount, friendly, DAILY_LIMIT } from './ai.jsx'
@@ -67,6 +67,7 @@ export default function App() {
   if (access === 'denied') return <NoAccess user={user} />
 
   if (route[0] === 'settings') return <Settings user={user} />
+  if (route[0] === 'year' && route[2] === 'review') return <YearReview year={route[1]} />
   if (route[0] === 'year') return <YearPage user={user} year={route[1]} />
   if (route[0] === 'trip' && route[1]) return <TripView id={route[1]} tab={route[2] || 'home'} user={user} />
   return <TripList user={user} />
@@ -604,7 +605,7 @@ function Settings({ user }) {
           <p className="small">{user.email}</p>
           <button className="btn" onClick={() => signOut(auth)}>登出</button>
         </section>
-        <p className="small muted center-text">我們的旅行・版本 1.8</p>
+        <p className="small muted center-text">我們的旅行・版本 1.9</p>
       </main>
       {importing && <ImportSheet files={importing} user={user} onClose={() => setImporting(null)} />}
       {confirmRemove && (
