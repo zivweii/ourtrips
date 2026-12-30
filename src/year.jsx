@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, query, where, serverTimestamp } from 'firebase/firestore'
+import { collection, doc, addDoc, updateDoc, deleteDoc, setDoc, getDocs, onSnapshot, query, where, serverTimestamp } from 'firebase/firestore'
 import { db } from './firebase.js'
 import { Icon } from './icons.jsx'
 import { Sheet, Confirm } from './ui.jsx'
-import { fmtRange, tripLength, daysBetween, addDays, todayStr } from './util.js'
+import { fmtRange, tripLength, daysBetween, addDays, todayStr, getRate } from './util.js'
 import { searchPlace } from './map.jsx'
-import { useFamilyPeople } from './family.js'
+import { useFamilyPeople, tripPeople } from './family.js'
+import { byCode } from './countries.js'
+import { readTripFiles, ACCEPT } from './fileimport.js'
+import { useCount, DAILY_LIMIT } from './ai.jsx'
 
 /* ================= 年度紀錄 ================= */
 
@@ -24,15 +27,87 @@ function useYearLog(year) {
   return list
 }
 
+/* ---------- 出國旅程：從「我們的旅行」自動帶入 ---------- */
+// 整理一趟出國旅程的摘要：日期、國家、住宿、每天標題、花費（換成台幣）
+async function summarizeTrip(t, fam) {
+  const sub = (name) => getDocs(collection(db, 'trips', t.id, name)).then((q) => q.docs.map((d) => d.data())).catch(() => [])
+  const [days, stays, items, exps, extra] = await Promise.all([sub('days'), sub('stays'), sub('items'), sub('expenses'), sub('extraCosts')])
+  const base = byCode((t.countries || [])[0])?.currency || 'TWD'
+  const cache = {}
+  const rate = async (c) => {
+    c = (c || base).toUpperCase()
+    if (c === 'TWD') return 1
+    if (t.rates?.[c]) return t.rates[c]
+    if (!(c in cache)) cache[c] = await getRate(c, 'TWD').catch(() => null)
+    return cache[c]
+  }
+  let cost = 0
+  for (const e of exps) cost += (Number(e.amount) || 0) * ((await rate(e.currency)) || 0)
+  if (t.includeExtra !== false) for (const e of extra) cost += (Number(e.amount) || 0) * ((await rate(e.currency || 'TWD')) || 0)
+  const n = t.startDate ? Math.min(daysBetween(t.startDate, t.endDate || t.startDate) + 1, 60) : 0
+  const plan = Array.from({ length: n }, (_, i) => {
+    const d = addDays(t.startDate, i)
+    const title = days.find((x) => x.date === d)?.title
+    if (title) return title
+    return items.filter((x) => x.date === d && x.title).slice(0, 4).map((x) => x.title).join('、')
+  })
+  // 地圖上的點：有位置的住宿；沒有的話每天取一個有位置的行程；再沒有就用國家中心
+  let places = stays.filter((x) => Number.isFinite(x.lat)).map((x) => ({ name: x.name, lat: x.lat, lng: x.lng }))
+  if (!places.length) {
+    for (let i = 0; i < n; i++) {
+      const it = items.find((x) => x.date === addDays(t.startDate, i) && Number.isFinite(x.lat))
+      if (it) places.push({ name: it.title, lat: it.lat, lng: it.lng })
+    }
+  }
+  const countries = (t.countries || []).map(byCode).filter(Boolean)
+  if (!places.length) places = countries.map((c) => ({ name: c.name, lat: c.center[0], lng: c.center[1] }))
+  return {
+    id: `trip_${t.id}`, tripId: t.id, fromTrip: true, title: t.name, startDate: t.startDate, endDate: t.endDate || t.startDate,
+    scope: 'overseas', countries: countries.map((c) => c.name), places, people: tripPeople(t, fam),
+    stays: [...new Set(stays.map((x) => x.name).filter(Boolean))].map((name) => ({ name, url: '' })),
+    plan, cost: Math.round(cost) || null, cover: t.cover || ''
+  }
+}
+
+function useOverseas(year, fam) {
+  const [list, setList] = useState(null)
+  useEffect(() => {
+    setList(null)
+    let alive = true
+    const q = query(collection(db, 'trips'), where('startDate', '>=', `${year}-01-01`), where('startDate', '<=', `${year}-12-31`))
+    const off = onSnapshot(q, async (s) => {
+      const out = await Promise.all(s.docs.map((d) => summarizeTrip({ id: d.id, ...d.data() }, fam)))
+      if (alive) setList(out)
+    }, () => alive && setList([]))
+    return () => { alive = false; off() }
+  }, [year, fam.join('|')])
+  return list
+}
+
+// 出國旅程在年度紀錄的補充（心得、隱藏、照片），存在 yearlog/trip_<旅程id>
+function useOverlays() {
+  const [map, setMap] = useState({})
+  useEffect(() => onSnapshot(query(collection(db, 'yearlog'), where('fromTrip', '==', true)),
+    (s) => setMap(Object.fromEntries(s.docs.map((d) => [d.id, d.data()]))), () => {}), [])
+  return map
+}
+
 export function YearPage({ user, year }) {
   const y = Number(year) || Number(todayStr().slice(0, 4))
-  const list = useYearLog(y)
+  const fam = useFamilyPeople()
+  const own = useYearLog(y)
+  const trips = useOverseas(y, fam)
+  const overlays = useOverlays()
   const [editing, setEditing] = useState(null)
   const [viewing, setViewing] = useState(null)
-  const sorted = useMemo(() => (list || []).slice().sort((a, b) => (b.startDate || '').localeCompare(a.startDate || '')), [list])
+  const [showHidden, setShowHidden] = useState(false)
+  const list = own && trips ? [...own.filter((x) => !x.fromTrip), ...trips.map((t) => ({ ...t, ...pick(overlays[t.id]) }))] : null
+  const all = useMemo(() => (list || []).slice().sort((a, b) => (b.startDate || '').localeCompare(a.startDate || '')), [own, trips, overlays])
+  const sorted = all.filter((x) => !x.hidden)
+  const hidden = all.filter((x) => x.hidden)
   const total = sorted.reduce((s, x) => s + (Number(x.cost) || 0), 0)
   const days = sorted.reduce((s, x) => s + (x.startDate ? daysBetween(x.startDate, x.endDate || x.startDate) + 1 : 0), 0)
-  const current = viewing && sorted.find((x) => x.id === viewing)
+  const current = viewing && all.find((x) => x.id === viewing)
 
   return (
     <div className="page">
@@ -71,9 +146,13 @@ export function YearPage({ user, year }) {
 
       <main className="stack gap10">
         {sorted.map((x) => <YearCard key={x.id} x={x} onOpen={() => setViewing(x.id)} />)}
+        {hidden.length > 0 && (
+          <button className="link-btn small center-text" onClick={() => setShowHidden(!showHidden)}>{showHidden ? '收起' : `已隱藏 ${hidden.length} 趟出國旅程`}</button>
+        )}
+        {showHidden && hidden.map((x) => <YearCard key={x.id} x={x} onOpen={() => setViewing(x.id)} />)}
       </main>
 
-      {current && <YearView x={current} onClose={() => setViewing(null)} onEdit={() => { setEditing(current); setViewing(null) }} />}
+      {current && <YearView x={current} user={user} onClose={() => setViewing(null)} onEdit={() => { setEditing(current); setViewing(null) }} />}
       {editing && <YearForm x={editing} user={user} onClose={() => setEditing(null)} onSaved={(id) => { setEditing(null); setViewing(id) }} />}
     </div>
   )
@@ -89,14 +168,16 @@ export function HomeSwitch({ active }) {
   )
 }
 
-function placeNames(x) { return (x.places || []).map((p) => p.name).join('・') }
+// 補充資料只取這幾個欄位，不會蓋掉旅程本身的資料
+const pick = (o) => (o ? { note: o.note || '', hidden: !!o.hidden, albumUrl: o.albumUrl || '', ...(o.cover ? { cover: o.cover } : {}) } : {})
+function placeNames(x) { return x.fromTrip ? (x.countries || []).join('・') : (x.places || []).map((p) => p.name).join('・') }
 
 function YearCard({ x, onOpen }) {
   return (
     <button className="card trip-card year-card" onClick={onOpen}>
       {x.cover ? <img className="trip-cover" src={x.cover} alt="" /> : <div className="trip-cover placeholder"><Icon name="pin" size={22} /></div>}
       <div className="trip-card-body">
-        <div className="eyebrow">{x.scope === 'overseas' ? '國外' : '國內'}{placeNames(x) ? `・${placeNames(x)}` : ''}</div>
+        <div className="eyebrow">{x.fromTrip && <span className="tag strong">出國</span>}{x.fromTrip ? '' : x.scope === 'overseas' ? '國外' : '國內'}{placeNames(x) ? `${x.fromTrip ? '' : '・'}${placeNames(x)}` : ''}</div>
         <div className="trip-name">{x.title}</div>
         <div className="small muted">{fmtRange(x.startDate, x.endDate || x.startDate)}　{tripLength(x.startDate, x.endDate || x.startDate)}</div>
       </div>
@@ -106,13 +187,16 @@ function YearCard({ x, onOpen }) {
 }
 
 /* ---------- 看一趟 ---------- */
-function YearView({ x, onClose, onEdit }) {
+function YearView({ x, user, onClose, onEdit }) {
   const n = x.startDate ? daysBetween(x.startDate, x.endDate || x.startDate) + 1 : 0
   const parts = COST_PARTS.filter(([k]) => Number(x.costParts?.[k]) > 0)
+  const setHidden = (v) => setDoc(doc(db, 'yearlog', x.id), { fromTrip: true, tripId: x.tripId, hidden: v, updatedBy: user.email }, { merge: true })
   return (
     <Sheet title={x.title} onClose={onClose}>
       <div className="small muted">{x.scope === 'overseas' ? '國外' : '國內'}・{fmtRange(x.startDate, x.endDate || x.startDate)}　{tripLength(x.startDate, x.endDate || x.startDate)}</div>
-      {x.places?.length > 0 && <div className="field"><span>地點</span><div className="chips">{x.places.map((p) => <span key={p.name} className="chip static"><Icon name="pin" size={14} /> {p.name}</span>)}</div></div>}
+      {x.fromTrip && <p className="small muted" style={{ margin: 0 }}>這趟是從「出國旅程」自動帶入的，日期、住宿、花費要到那趟旅程修改。</p>}
+      {x.fromTrip && x.countries?.length > 0 && <div className="field"><span>國家</span><div>{x.countries.join('、')}</div></div>}
+      {!x.fromTrip && x.places?.length > 0 && <div className="field"><span>地點</span><div className="chips">{x.places.map((p) => <span key={p.name} className="chip static"><Icon name="pin" size={14} /> {p.name}</span>)}</div></div>}
       {x.people?.length > 0 && <div className="field"><span>誰去</span><div>{x.people.join('、')}</div></div>}
       {(x.plan || []).some(Boolean) && (
         <div className="field"><span>行程</span>
@@ -128,7 +212,13 @@ function YearView({ x, onClose, onEdit }) {
         <div className="field"><span>大約花費</span><div><b>{nt(x.cost)}</b>{parts.length > 0 && <span className="small muted">　{parts.map(([k, l]) => `${l} ${nt(x.costParts[k])}`).join('・')}</span>}</div></div>
       )}
       {x.note && <div className="field"><span>一句話心得</span><div>{x.note}</div></div>}
-      <button className="btn" onClick={onEdit}><Icon name="edit" size={16} />修改</button>
+      {x.fromTrip ? (
+        <>
+          <a className="btn primary" href={`#/trip/${x.tripId}`}><Icon name="calendar" size={16} />打開完整行程</a>
+          <button className="btn" onClick={onEdit}><Icon name="edit" size={16} />寫一句話心得</button>
+          <button className="btn danger-text" onClick={() => { setHidden(!x.hidden); onClose() }}>{x.hidden ? '放回年度紀錄' : '不要放在年度紀錄（隱藏）'}</button>
+        </>
+      ) : <button className="btn" onClick={onEdit}><Icon name="edit" size={16} />修改</button>}
     </Sheet>
   )
 }
@@ -152,6 +242,52 @@ function YearForm({ x, user, onClose, onSaved }) {
   const [saving, setSaving] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
   const n = f.startDate && f.endDate && f.endDate >= f.startDate ? Math.min(daysBetween(f.startDate, f.endDate) + 1, 31) : 1
+  const [stage, setStage] = useState('')
+  const [fileMsg, setFileMsg] = useState('')
+  const counter = useCount()
+  // 從檔案帶入：行程表、訂房確認信截圖…，自動填好日期、行程、住宿、花費
+  const fromFile = async (e) => {
+    const files = [...(e.target.files || [])]
+    e.target.value = ''
+    if (!files.length) return
+    if (counter.get() >= DAILY_LIMIT) return setFileMsg('今天的 AI 次數用完了，明天再試，或直接手動填寫。')
+    setFileMsg(''); setStage('讀取中…')
+    try {
+      const p = await readTripFiles(files, setStage)
+      if (p.usedAI) counter.bump()
+      const start = p.startDate || f.startDate, end = p.endDate || p.startDate || f.endDate
+      const len = Math.min(daysBetween(start, end) + 1, 31)
+      const plan = Array.from({ length: len }, (_, i) => {
+        const d = addDays(start, i)
+        return (p.days || []).find((x) => x.date === d)?.title || (p.items || []).filter((x) => x.date === d).slice(0, 4).map((x) => x.title).join('、')
+      })
+      const twd = (p.expenses || []).filter((x) => !x.currency || x.currency === 'TWD').reduce((a, x) => a + x.amount, 0)
+      const abroad = (p.countries || []).some((c) => c !== 'TW')
+      setF((o) => ({
+        ...o, title: o.title || p.name || '', startDate: start, endDate: end, scope: abroad ? 'overseas' : o.scope,
+        plan: plan.map((v, i) => o.plan[i] || v),
+        stays: [...o.stays.filter((s) => s.name || s.url), ...(p.stays || []).filter((s) => !o.stays.some((x) => x.name === s.name)).map((s) => ({ name: s.name, url: '' }))].concat(o.stays.some((s) => s.name || s.url) || p.stays?.length ? [] : [{ name: '', url: '' }]),
+        cost: o.cost === '' && twd ? twd : o.cost
+      }))
+      setFileMsg(`已帶入：${p.name ? `名稱、` : ''}日期、行程 ${plan.filter(Boolean).length} 天、住宿 ${(p.stays || []).length} 間${twd ? '、花費' : ''}。地點請自己加，存檔前可以再修改。`)
+    } catch (err) { setFileMsg(err?.message?.includes('次數') ? err.message : '沒有讀到內容，請換一個檔案，或直接手動填寫。') }
+    setStage('')
+  }
+  const saveNote = async () => {
+    setSaving(true)
+    try {
+      await setDoc(doc(db, 'yearlog', x.id), { fromTrip: true, tripId: x.tripId, note: f.note.trim(), updatedBy: user.email, updatedAt: serverTimestamp() }, { merge: true })
+      onSaved(x.id)
+    } catch { setErr('儲存沒有成功，請檢查網路後再試一次'); setSaving(false) }
+  }
+  if (x.fromTrip) return (
+    <Sheet title={x.title} onClose={onClose}>
+      <p className="small muted" style={{ margin: 0 }}>日期、地點、住宿、花費會從「出國旅程」自動帶入，要修改請到那趟旅程。這裡可以寫一句話心得，只會存在年度紀錄。</p>
+      <label className="field"><span>一句話心得</span><input value={f.note} onChange={(e) => set('note', e.target.value)} placeholder="例如：第一次看到雪，大家都好開心" /></label>
+      {err && <p className="error">{err}</p>}
+      <button className="btn primary" disabled={saving} onClick={saveNote}>{saving ? '儲存中…' : '儲存'}</button>
+    </Sheet>
+  )
 
   const addPlace = async () => {
     const q = place.trim()
@@ -203,6 +339,13 @@ function YearForm({ x, user, onClose, onSaved }) {
 
   return (
     <Sheet title={isNew ? '新增一趟' : '修改'} onClose={onClose}>
+      <div className="from-file">
+        <label className={`btn ${stage ? 'disabled' : ''}`}>
+          <Icon name="doc" size={16} />{stage || '從檔案帶入（行程表、訂房確認、截圖…）'}
+          <input type="file" accept={ACCEPT} multiple hidden disabled={!!stage} onChange={fromFile} />
+        </label>
+        {fileMsg && <p className="small muted" style={{ margin: '6px 0 0' }}>{fileMsg}</p>}
+      </div>
       <label className="field"><span>名稱</span><input value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="例如：花蓮三天兩夜" /></label>
       <div className="row gap10">
         <label className="field flex1"><span>出發日</span><input type="date" value={f.startDate} onChange={(e) => { const v = e.target.value; setF((o) => ({ ...o, startDate: v, endDate: !o.endDate || o.endDate < v ? v : o.endDate })) }} /></label>
