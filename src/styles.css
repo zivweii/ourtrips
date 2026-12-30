@@ -389,3 +389,17 @@ details summary { cursor: pointer; padding: 6px 0; }
 .shop-row.sortable.dragging { transition: none; z-index: 5; box-shadow: 0 8px 24px rgba(0,0,0,0.16); border-radius: 12px; }
 .row-grip { width: 34px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--muted); cursor: grab; touch-action: none; user-select: none; }
 .row-grip:active { cursor: grabbing; }
+/* ---------- 年度紀錄 ---------- */
+.home-switch { margin: 0 0 16px; }
+.year-switch { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0 0 12px; }
+.year-num { font-size: 28px; font-weight: 700; min-width: 90px; text-align: center; letter-spacing: 0.02em; }
+.year-stats b { font-size: 18px; }
+.year-card { width: 100%; text-align: left; border: 0; font: inherit; color: inherit; cursor: pointer; }
+.year-cost { flex: none; font-weight: 600; white-space: nowrap; }
+.year-plan { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.chip.static { display: inline-flex; align-items: center; gap: 4px; cursor: default; }
+.gap6 { gap: 6px; }
+.stay-row + .stay-row { padding-top: 8px; border-top: 1px dashed var(--line); }
+.link-btn { border: 0; background: none; color: var(--muted); text-decoration: underline; padding: 0; text-align: left; cursor: pointer; }
+.cost-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.cost-parts > span { grid-column: 1 / -1; }

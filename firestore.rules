@@ -21,6 +21,14 @@ service cloud.firestore {
       allow read, write: if isMember();
     }
 
+    // 年度紀錄（國內外每一趟的簡單紀錄、照片）：家人都能看、能改
+    match /yearlog/{id} {
+      allow read, write: if isMember();
+      match /{sub}/{docId} {
+        allow read, write: if isMember();
+      }
+    }
+
     // 旅程和裡面的所有資料：家人都能看、能改
     match /trips/{tripId} {
       allow read, write: if isMember();

@@ -18,6 +18,7 @@ import { PrintView } from './extras.jsx'
 import { TripMoney } from './money.jsx'
 import { TripShop } from './shop.jsx'
 import { saveFamilyPeople } from './family.js'
+import { YearPage, HomeSwitch } from './year.jsx'
 import { importTrip, SUBCOLLECTIONS, shiftParsed, findOutside, shiftTripDates, daysBetween } from './seed.js'
 import { readTripFiles, ACCEPT } from './fileimport.js'
 import { useCount, friendly, DAILY_LIMIT } from './ai.jsx'
@@ -66,6 +67,7 @@ export default function App() {
   if (access === 'denied') return <NoAccess user={user} />
 
   if (route[0] === 'settings') return <Settings user={user} />
+  if (route[0] === 'year') return <YearPage user={user} year={route[1]} />
   if (route[0] === 'trip' && route[1]) return <TripView id={route[1]} tab={route[2] || 'home'} user={user} />
   return <TripList user={user} />
 }
@@ -138,6 +140,7 @@ function TripList({ user }) {
           <button className="icon-btn dark" aria-label="新增旅程" onClick={() => setEditing({})}><Icon name="plus" /></button>
         </div>
       </header>
+      <HomeSwitch active="trips" />
 
       {trips === null && <Splash />}
       {trips && trips.length === 0 && (
@@ -601,7 +604,7 @@ function Settings({ user }) {
           <p className="small">{user.email}</p>
           <button className="btn" onClick={() => signOut(auth)}>登出</button>
         </section>
-        <p className="small muted center-text">我們的旅行・版本 1.5.3</p>
+        <p className="small muted center-text">我們的旅行・版本 1.6</p>
       </main>
       {importing && <ImportSheet files={importing} user={user} onClose={() => setImporting(null)} />}
       {confirmRemove && (
