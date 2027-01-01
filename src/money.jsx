@@ -151,7 +151,7 @@ export function ExpenseForm({ trip, e, rates, user, onClose }) {
   const [confirmDel, setConfirmDel] = useState(false)
   const [err, setErr] = useState('')
   const set = (k, v) => setF((o) => ({ ...o, [k]: v }))
-  const currencies = [...new Set([...rates.curs, 'TWD', f.currency])]
+  const currencies = [...new Set([...rates.curs, 'TWD', f.currency, 'USD', 'EUR', 'JPY', 'KRW', 'HKD', 'SGD', 'THB', 'CNY'])].filter(Boolean)
   const twd = rates.toTWD(f.amount, f.currency)
   const save = async () => {
     if (!(Number(f.amount) > 0)) return setErr('請填金額')
