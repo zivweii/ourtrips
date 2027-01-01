@@ -242,7 +242,7 @@ export function Timeline({ list, trip, country, onEdit, onReorder, links, onBook
 function ItemForm({ trip, item, dates, user, onClose }) {
   const isNew = !item.id
   const country = byCode((trip.countries || [])[0])
-  const [f, setF] = useState({ date: dates[0], time: '', title: '', category: 'sight', stay: '', address: '', note: '', mapUrl: '', lat: null, lng: null, placeName: '', ...item })
+  const [f, setF] = useState({ date: dates[0], time: '', title: '', category: item?.id ? 'other' : 'sight', stay: '', address: '', note: '', mapUrl: '', lat: null, lng: null, placeName: '', ...item })
   const [t, setT] = useState({ mode: '', minutes: '', cost: '', currency: country?.currency || 'JPY', note: '', ...(item.transport || {}) })
   const [results, setResults] = useState(null)
   const [searching, setSearching] = useState(false)
