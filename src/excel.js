@@ -22,7 +22,7 @@ export async function parseTripExcel(file) {
 
   const plan = rowsOf('行程表')
   // 每天 4 欄的花費表：工作表名稱不一定叫「消費紀錄」，看第一列是不是每隔 4 欄一個日期
-  const blockSheet = wb.SheetNames.find((n) => n === '消費紀錄') || wb.SheetNames.find((n) => isBlockSheet(rowsOf(n)))
+  const blockSheet = wb.SheetNames.find((n) => n === '消費紀錄') || wb.SheetNames.find((n) => n !== '行程表' && isBlockSheet(rowsOf(n)))
   const spend = blockSheet ? rowsOf(blockSheet) : null
   // 一列一筆的記帳表（日期、項目、類別、支付方式、金額…）
   const ledgerSheet = wb.SheetNames.find((n) => n !== '行程表' && n !== blockSheet && findLedgerHeader(rowsOf(n)) >= 0)
