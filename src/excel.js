@@ -211,7 +211,7 @@ function parseLedger(rows) {
 
 
 /* ---------- 簡單表格：一列一站（日期、時間、地點、備註） ---------- */
-const STAY_RE = /民泊|hotel|飯店|酒店|旅館|旅店|民宿|inn|house|hostel|ホテル|旅舘|青旅|住宿/i
+const STAY_RE = /民泊|hotel|飯店|酒店|旅館|旅店|民宿|inn|house|hostel|resort|villa|ホテル|旅舘|青旅|住宿|度假村/i
 const AIRPORT_RE = /[(（]([A-Z]{3})[)）]/
 const FLIGHT_RE = /([A-Z0-9]{2})\s?(\d{2,4})/
 
@@ -254,7 +254,7 @@ function parseSimpleTable(wb, XLSX) {
       const note = cNote >= 0 ? String(r[cNote] ?? '').trim() : ''
       const addrInNote = (note.match(/地址[:：]\s*([^\n]+)/) || [])[1] || ''
       const address = (cAddr >= 0 ? String(r[cAddr] ?? '').trim() : '') || addrInNote.trim()
-      if (STAY_RE.test(title) && (address || /電話|地址|官方網站/.test(note) || !time)) {
+      if (STAY_RE.test(title) && (address || /電話|地址|官方網站/.test(note) || (!time && !/整天|逛|玩|吃|去|到|退房|check-?in/i.test(title)))) {
         stayRows.push({ date, name: title, address, note: note.replace(/[・\s]*地址[:：][^\n]+/, '').trim() })
         continue
       }
@@ -269,14 +269,14 @@ function parseSimpleTable(wb, XLSX) {
       if (!a._ap || !a._fl) continue
       const b = items.slice(i + 1).find((x) => x._ap)
       if (!b) continue
-      flights.push({ airline: a._airline, flightNo: a._fl, from: a._ap, fromName: a.title.replace(AIRPORT_RE, '').trim(), to: b._ap, toName: b.title.replace(AIRPORT_RE, '').trim(), date: a.date, dep: a.time, arrDate: b.date, arr: b.time, bookingRef: '', status: 'confirmed' })
+      flights.push({ airline: a._airline, flightNo: a._fl, from: a._ap, fromName: a.title.replace(AIRPORT_RE, '').trim(), to: b._ap, toName: b.title.replace(AIRPORT_RE, '').trim(), date: a.date, dep: a.time, arrDate: b.date, arr: b.time, bookingRef: (a.note.match(/訂位代號[:：]?\s*([A-Z0-9]{5,8})/) || [])[1] || '', status: 'confirmed' })
     }
     // 住宿：連續幾晚同一間合併
     const stays = []
     for (const s of stayRows.sort((x, y) => x.date.localeCompare(y.date))) {
       const last = stays[stays.length - 1]
       if (last && last.name === s.name && last.checkOut === s.date) last.checkOut = nextDay(s.date)
-      else stays.push({ name: s.name, address: s.address, checkIn: s.date, date: s.date, checkOut: nextDay(s.date), note: s.note, mapUrl: null })
+      else stays.push({ name: s.name, address: s.address, checkIn: s.date, date: s.date, checkOut: nextDay(s.date), note: s.note, mapUrl: null, checkInTime: (s.note.match(/入住[^0-9]{0,4}(\d{1,2}:\d{2})/) || [])[1] || '', bookingNo: (s.note.match(/(?:訂房|確認|訂單)編號[:：]?\s*([A-Z0-9]+)/) || [])[1] || '' })
     }
     const dates = [...new Set([...items.map((x) => x.date), ...stayRows.map((x) => x.date)])].sort()
     const startDate = dates[0], endDate = dates[dates.length - 1]
