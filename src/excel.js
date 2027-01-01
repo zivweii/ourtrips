@@ -70,24 +70,24 @@ export async function parseTripExcel(file) {
     }
   }
 
-  // 花費：消費紀錄，每天 4 欄（項目、類別、付款、金額）
+  // 花費：每天一組欄位。4 欄（項目、類別、付款、金額）或 2 欄（項目、金額），看第一列日期的間隔決定
   const expenses = []
   const extraCosts = []
   if (spend) {
     const head = spend[0] || []
-    const blocks = []
-    for (let c = 1; c < head.length; c += 4) {
-      if (/^day\d+/i.test(String(head[c + 1] || '')) || cellDate(head[c])) blocks.push(c)
-    }
+    const dateCols = head.map((v, c) => (c > 0 && (cellDate(v) || /^day\d+/i.test(String(head[c + 1] || ''))) ? c : -1)).filter((c) => c > 0)
+    const gaps = dateCols.slice(1).map((c, i) => c - dateCols[i])
+    const W = gaps.length && gaps.every((g) => g === 2) ? 2 : 4
+    const blocks = W === 2 ? dateCols : dateCols.filter((c) => (c - dateCols[0]) % 4 === 0)
     if (!dates.length) {
       dates = fixYears(blocks.map((c) => cellDate(head[c])))
-      titles = blocks.map((c) => String(head[c + 3] || '').replace(/\n/g, '、').trim())
+      titles = blocks.map((c) => String(head[c + W - 1] || '').replace(/\n/g, '、').trim())
     }
     blocks.forEach((c, i) => {
       for (const row of spend.slice(1)) {
-        if (row[c] === '小計') break
-        let [name, cat, pay, amt] = [row[c], row[c + 1], row[c + 2], row[c + 3]]
-        if (name == null && amt == null) continue
+        if (/^(小計|累計|合計)$/.test(String(row[c] ?? '').trim())) break
+        let [name, cat, pay, amt] = W === 2 ? [row[c], null, null, row[c + 1]] : [row[c], row[c + 1], row[c + 2], row[c + 3]]
+        if ((name == null || name === '') && (amt == null || amt === '')) continue
         if (name instanceof Date) name = `${name.getMonth() + 1}-${name.getDate()}`
         expenses.push({
           day: i + 1, date: dates[i] || '', title: String(name ?? '').trim(), category: CAT[cat] || 'other',
@@ -95,10 +95,12 @@ export async function parseTripExcel(file) {
         })
       }
     })
+    // 出發前的花費（機票、網卡、簽證、保險…）：第一欄是名稱，後面第一個數字是台幣
     for (const row of spend) {
-      if ((row[0] === '機票' || row[0] === '保險' || row[0] === '網路') && typeof row[2] === 'number') {
-        extraCosts.push({ title: row[0], amount: row[2], currency: 'TWD' })
-      }
+      const label = String(row[0] ?? '').trim()
+      if (!/^(機票|網卡|網路|簽證|保險|旅平險|eSIM|E-SIM)$/i.test(label)) continue
+      const amt = [row[1], row[2]].find((v) => typeof v === 'number' && v > 0)
+      if (amt) extraCosts.push({ title: label, amount: amt, currency: 'TWD' })
     }
   }
 
