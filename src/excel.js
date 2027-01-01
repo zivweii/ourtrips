@@ -1,4 +1,4 @@
-const CAT = { 食: 'food', 交通: 'transport', 購物: 'shopping', 住宿: 'lodging', 娛樂: 'fun' }
+const CAT = { 食: 'food', 吃: 'food', 餐飲: 'food', 交通: 'transport', 購物: 'shopping', 住宿: 'lodging', 娛樂: 'fun', 滑雪: 'fun', 門票: 'fun', 其他: 'other' }
 const pad = (n) => String(n).padStart(2, '0')
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const URL_RE = /https?:\/\/\S+/
@@ -21,8 +21,13 @@ export async function parseTripExcel(file) {
   }
 
   const plan = rowsOf('行程表')
-  const spend = rowsOf('消費紀錄')
-  if (!plan && !spend) {
+  // 每天 4 欄的花費表：工作表名稱不一定叫「消費紀錄」，看第一列是不是每隔 4 欄一個日期
+  const blockSheet = wb.SheetNames.find((n) => n === '消費紀錄') || wb.SheetNames.find((n) => isBlockSheet(rowsOf(n)))
+  const spend = blockSheet ? rowsOf(blockSheet) : null
+  // 一列一筆的記帳表（日期、項目、類別、支付方式、金額…）
+  const ledgerSheet = wb.SheetNames.find((n) => n !== '行程表' && n !== blockSheet && findLedgerHeader(rowsOf(n)) >= 0)
+  const ledger = ledgerSheet ? parseLedger(rowsOf(ledgerSheet)) : null
+  if (!plan && !spend && !ledger) {
     const simple = parseSimpleTable(wb, XLSX)
     if (simple) return simple
     throw new Error('看不懂這個 Excel 的格式')
@@ -36,15 +41,17 @@ export async function parseTripExcel(file) {
   if (plan) {
     const head = plan[0] || []
     for (let c = 1; c < head.length; c++) {
-      if (head[c] instanceof Date) dates.push(ymd(head[c]))
+      const d = cellDate(head[c])
+      if (d) dates.push(d)
       else break
     }
+    dates = fixYears(dates)
     titles = dates.map((_, i) => String((plan[1] || [])[i + 1] || '').replace(/\n/g, '、').trim())
     for (const row of plan.slice(2)) {
       const slot = row[0]
       if (slot) {
-        const s = String(slot).trim()
-        const time = s.startsWith('-') ? '07:00' : s.slice(0, 5)
+        const s = slot instanceof Date ? cellTime(slot) : String(slot).trim()
+        const time = s.startsWith('-') ? '07:00' : cellTime(s) || s.slice(0, 5)
         dates.forEach((date, i) => {
           const v = row[i + 1]
           if (!v || !String(v).trim()) return
@@ -70,13 +77,11 @@ export async function parseTripExcel(file) {
     const head = spend[0] || []
     const blocks = []
     for (let c = 1; c < head.length; c += 4) {
-      if (/^day\d+/i.test(String(head[c + 1] || ''))) blocks.push(c)
+      if (/^day\d+/i.test(String(head[c + 1] || '')) || cellDate(head[c])) blocks.push(c)
     }
     if (!dates.length) {
-      dates = blocks.map((c) => {
-        const m = String(head[c]).match(/(\d{4})\/(\d{1,2})\/(\d{1,2})/)
-        return m ? `${m[1]}-${pad(m[2])}-${pad(m[3])}` : ''
-      })
+      dates = fixYears(blocks.map((c) => cellDate(head[c])))
+      titles = blocks.map((c) => String(head[c + 3] || '').replace(/\n/g, '、').trim())
     }
     blocks.forEach((c, i) => {
       for (const row of spend.slice(1)) {
@@ -86,7 +91,7 @@ export async function parseTripExcel(file) {
         if (name instanceof Date) name = `${name.getMonth() + 1}-${name.getDate()}`
         expenses.push({
           day: i + 1, date: dates[i] || '', title: String(name ?? '').trim(), category: CAT[cat] || 'other',
-          method: pay === '刷卡' ? 'card' : 'cash', amount: Number(amt) || 0, currency: '', paidBy: ''
+          method: /刷卡|信用卡|card/i.test(String(pay || '')) ? 'card' : 'cash', amount: Number(amt) || 0, currency: '', paidBy: ''
         })
       }
     })
@@ -97,11 +102,111 @@ export async function parseTripExcel(file) {
     }
   }
 
+  // 同一間住宿連續好幾晚 → 合成一筆（入住日～退房日）
+  const merged = []
+  for (const st of stays) {
+    const last = merged[merged.length - 1]
+    if (last && last.name === st.name && nextDay(last.lastNight) === st.date) { last.lastNight = st.date; continue }
+    merged.push({ ...st, checkIn: st.date, lastNight: st.date })
+  }
+  stays.length = 0
+  merged.forEach(({ lastNight, ...st }) => stays.push({ ...st, checkOut: nextDay(lastNight) }))
+
+  // 記帳表比每天 4 欄的表詳細（有幣別、換算台幣），兩種都有時用記帳表
+  let expSource = spend ? 'blocks' : ''
+  if (ledger && (ledger.expenses.length || ledger.extraCosts.length)) {
+    if (ledger.expenses.length) { expenses.length = 0; expenses.push(...ledger.expenses); expSource = 'ledger' }
+    extraCosts.push(...ledger.extraCosts)
+    if (!dates.length && ledger.expenses.length) {
+      const ds = [...new Set(ledger.expenses.map((e) => e.date).filter(Boolean))].sort()
+      let d = ds[0]
+      while (d && d <= ds[ds.length - 1]) { dates.push(d); d = nextDay(d) }
+    }
+  }
+  // 花費的日期也修正年份：落在行程日期內才算數
+  expenses.forEach((e) => { if (e.date && dates.length && !dates.includes(e.date)) { const md = e.date.slice(4); const hit = dates.find((d) => d.slice(4) === md); if (hit) e.date = hit } })
+  expenses.forEach((e) => { if (!e.day && e.date) e.day = dates.indexOf(e.date) + 1 || null })
+
   const days = dates.map((date, i) => ({ day: i + 1, date, title: titles[i] || '' }))
   return {
     startDate: dates[0] || '', endDate: dates[dates.length - 1] || '',
-    days, items, stays, expenses, extraCosts
+    days, items, stays, expenses, extraCosts, expSource
   }
+}
+
+// 行程表裡年份打錯（例如 2024/02/10 之後寫成 2023/02/11）：改成接續第一天的年份
+function fixYears(dates) {
+  const out = []
+  for (const d of dates) {
+    if (!d) { out.push(d); continue }
+    const prev = out.filter(Boolean).pop()
+    if (!prev || d > prev) { out.push(d); continue }
+    let y = Number(prev.slice(0, 4))
+    let cand = `${y}${d.slice(4)}`
+    if (cand <= prev) cand = `${y + 1}${d.slice(4)}`
+    out.push(cand)
+  }
+  return out
+}
+
+function isBlockSheet(rows) {
+  const head = rows?.[0] || []
+  let n = 0
+  for (let c = 1; c < head.length; c += 4) if (cellDate(head[c])) n++
+  return n >= 2
+}
+
+// 記帳表：找標題列（有「日期」「項目」和金額欄）
+function findLedgerHeader(rows) {
+  if (!rows) return -1
+  return rows.findIndex((r) => r && r.some((x) => String(x || '').trim() === '日期') && r.some((x) => /項目|品項|內容/.test(String(x || ''))) && r.some((x) => /金額|價格|費用/.test(String(x || ''))))
+}
+const CUR_WORD = [[/日幣|日圓|日元|円|JPY/i, 'JPY'], [/韓|KRW/i, 'KRW'], [/泰銖|THB/i, 'THB'], [/美金|美元|USD/i, 'USD'], [/歐元|EUR/i, 'EUR'], [/港幣|HKD/i, 'HKD'], [/人民幣|RMB|CNY/i, 'CNY'], [/越南盾|VND/i, 'VND'], [/印尼盾|IDR/i, 'IDR'], [/新幣|SGD/i, 'SGD']]
+function parseLedger(rows) {
+  const expenses = []
+  const extraCosts = []
+  let cols = null
+  let pre = false
+  let lastDate = ''
+  rows.forEach((r, i) => {
+    if (!r) return
+    const first = String(r[0] || '').trim()
+    const isHeader = r.some((x) => String(x || '').trim() === '日期') && r.some((x) => /項目|品項|內容/.test(String(x || '')))
+    if (isHeader) {
+      const at = (re) => r.findIndex((x) => re.test(String(x || '')))
+      const foreign = r.findIndex((x) => /金額/.test(String(x || '')) && CUR_WORD.some(([re]) => re.test(String(x))))
+      cols = {
+        date: at(/^日期$/), title: at(/項目|品項|內容/), cat: at(/類別|分類/), pay: at(/支付|付款/), who: at(/支出人|付款人|誰付/),
+        twd: at(/金額.*(台幣|TWD)/i), foreign, conv: at(/換算台幣|台幣換算/), fx: foreign >= 0 ? (CUR_WORD.find(([re]) => re.test(String(r[foreign])))?.[1] || '') : ''
+      }
+      if (cols.twd < 0 && cols.foreign < 0) cols.twd = at(/金額/)
+      // 標題列上面一列寫「事前支出／行前」→ 算機票、保險這類出發前的花費
+      const label = String((rows[i - 1] || [])[0] || '')
+      pre = /事前|行前|出發前|預訂/.test(label)
+      lastDate = ''
+      return
+    }
+    if (!cols || (!first && r.every((x) => x == null || x === ''))) return
+    if (first && !cellDate(r[cols.date]) && r.slice(1).every((x) => x == null || x === '' || /匯率/.test(String(x)))) { cols = null; return }
+    const title = String(r[cols.title] ?? '').replace(/\r?\n/g, ' ').trim()
+    if (!title) return
+    const d = cellDate(r[cols.date])
+    if (d) lastDate = d
+    const fAmt = cols.foreign >= 0 ? Number(r[cols.foreign]) || 0 : 0
+    const tAmt = cols.twd >= 0 ? Number(r[cols.twd]) || 0 : 0
+    const conv = cols.conv >= 0 ? Number(r[cols.conv]) || 0 : 0
+    const method = /信用卡|刷卡|card/i.test(String(r[cols.pay] || '')) ? 'card' : 'cash'
+    const category = CAT[String(r[cols.cat] || '').trim()] || 'other'
+    const paidBy = cols.who >= 0 ? String(r[cols.who] || '').trim() : ''
+    if (pre) {
+      const amt = conv || tAmt
+      if (amt > 0) extraCosts.push({ title, amount: amt, currency: 'TWD', category })
+      return
+    }
+    if (fAmt > 0) expenses.push({ date: lastDate, title, category, method, amount: fAmt, currency: cols.fx, paidBy })
+    else if (tAmt > 0) expenses.push({ date: lastDate, title, category, method, amount: tAmt, currency: 'TWD', paidBy })
+  })
+  return { expenses, extraCosts }
 }
 
 

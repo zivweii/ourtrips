@@ -111,24 +111,52 @@ const AIRPORTS = {
   FR: 'CDG ORY NCE', DE: 'FRA MUC BER', IT: 'FCO MXP VCE', ES: 'MAD BCN', NL: 'AMS', AT: 'VIE', CH: 'ZRH GVA', CZ: 'PRG',
   AU: 'SYD MEL BNE', NZ: 'AKL CHC', CA: 'YVR YYZ'
 }
-function guessCountries(flights) {
+function guessCountries(flights, p) {
   const out = []
-  for (const f of flights) for (const code of [f.to, f.from]) {
+  for (const f of flights || []) for (const code of [f.to, f.from]) {
     const c = Object.keys(AIRPORTS).find((k) => AIRPORTS[k].split(' ').includes(code))
     if (c && !out.includes(c)) out.push(c)
   }
+  if (out.some((c) => c !== 'TW') || !p) return out
+  // 沒有航班可以判斷：看花費的幣別和行程裡的地名
+  const CUR2C = { JPY: 'JP', KRW: 'KR', THB: 'TH', VND: 'VN', IDR: 'ID', SGD: 'SG', HKD: 'HK', USD: 'US', EUR: '' }
+  for (const e of p.expenses || []) { const c = CUR2C[e.currency]; if (c && !out.includes(c)) out.push(c) }
+  const text = [...(p.days || []).map((d) => d.title), ...(p.items || []).map((x) => `${x.title} ${x.note || ''}`), ...(p.stays || []).map((s) => `${s.name} ${s.address || ''}`)].join(' ')
+  const KW = [['JP', /北海道|札幌|小樽|新千歲|東京|大阪|京都|奈良|沖繩|那霸|福岡|名古屋|仙台|四國|高松|成田|羽田|關西機場|[\u3040-\u30ff]{2}/], ['KR', /首爾|釜山|濟州|仁川/], ['TH', /曼谷|清邁|普吉/], ['VN', /河內|胡志明|峴港/], ['ID', /峇里|巴里島|雅加達/], ['SG', /新加坡/], ['HK', /香港/]]
+  for (const [c, re] of KW) if (re.test(text) && !out.includes(c)) out.push(c)
   return out
+}
+
+// 好幾個 Excel 讀出來的資料合在一起（例如行程表一個檔、支出表一個檔）
+function mergeParsed(list) {
+  if (!list.length) return null
+  if (list.length === 1) return { ...list[0], flights: list[0].flights || [] }
+  const starts = list.map((p) => p.startDate).filter(Boolean).sort()
+  const ends = list.map((p) => p.endDate).filter(Boolean).sort()
+  const dayMap = {}
+  list.forEach((p) => (p.days || []).forEach((d) => { if (!dayMap[d.date] || (!dayMap[d.date].title && d.title)) dayMap[d.date] = d }))
+  // 花費：有記帳表（幣別清楚）就用記帳表，不重複加每天 4 欄的表
+  const withLedger = list.filter((p) => p.expSource === 'ledger')
+  const expFrom = withLedger.length ? withLedger : list
+  const stays = []
+  list.forEach((p) => (p.stays || []).forEach((s) => { if (!stays.some((x) => x.name === s.name && x.checkIn === s.checkIn)) stays.push(s) }))
+  const days = Object.values(dayMap).sort((a, b) => a.date.localeCompare(b.date)).map((d, i) => ({ ...d, day: i + 1 }))
+  return {
+    startDate: starts[0] || '', endDate: ends[ends.length - 1] || '', days,
+    items: list.flatMap((p) => p.items || []), stays, flights: list.flatMap((p) => p.flights || []),
+    expenses: expFrom.flatMap((p) => p.expenses || []), extraCosts: list.flatMap((p) => p.extraCosts || [])
+  }
 }
 
 // 讀取使用者選的檔案。回傳和 Excel 匯入相同格式的資料
 export async function readTripFiles(files, onStage = () => {}) {
-  // 只有一個 Excel，而且是我們認得的格式 → 不用 AI，直接讀
-  if (files.length === 1 && isExcel(files[0])) {
+  // 全部都是 Excel，而且是我們認得的格式 → 不用 AI，直接讀，好幾個檔案合在一起
+  if (files.length && files.every(isExcel)) {
     onStage('讀取 Excel…')
-    try {
-      const p = await parseTripExcel(files[0])
-      if (p.items.length || p.expenses.length || p.stays.length) return { ...p, flights: p.flights || [], countries: guessCountries(p.flights || []), source: 'excel', usedAI: false }
-    } catch { /* 格式不同，改用 AI */ }
+    const got = []
+    for (const f of files) { try { got.push(await parseTripExcel(f)) } catch { /* 這個格式不認得 */ } }
+    const p = mergeParsed(got.filter((x) => x.items.length || x.expenses.length || x.stays.length || x.extraCosts?.length))
+    if (p && got.length === files.length) return { ...p, countries: guessCountries(p.flights, p), source: 'excel', usedAI: false }
   }
   const total = files.reduce((a, f) => a + f.size, 0)
   if (total > MAX_TOTAL * 3) throw new Error('檔案太多或太大，請分幾次匯入。')

@@ -272,15 +272,24 @@ function YearForm({ x, user, onClose, onSaved }) {
         const d = addDays(start, i)
         return (p.days || []).find((x) => x.date === d)?.title || (p.items || []).filter((x) => x.date === d).slice(0, 4).map((x) => x.title).join('、')
       })
-      const twd = (p.expenses || []).filter((x) => !x.currency || x.currency === 'TWD').reduce((a, x) => a + x.amount, 0)
       const abroad = (p.countries || []).some((c) => c !== 'TW')
+      // 花費換成台幣：外幣用今天的匯率；沒寫幣別的，國外用當地貨幣、國內當台幣；出發前的機票保險也算進去
+      const local = abroad ? byCode(p.countries.find((c) => c !== 'TW'))?.currency || 'TWD' : 'TWD'
+      const rates = {}
+      let twd = 0
+      for (const x of [...(p.expenses || []), ...(p.extraCosts || [])]) {
+        const c = (x.currency || local).toUpperCase()
+        if (c !== 'TWD' && !(c in rates)) rates[c] = await getRate(c, 'TWD').catch(() => null)
+        twd += (Number(x.amount) || 0) * (c === 'TWD' ? 1 : rates[c] || 0)
+      }
+      twd = Math.round(twd)
       setF((o) => ({
         ...o, title: o.title || p.name || '', startDate: start, endDate: end, scope: abroad ? 'overseas' : o.scope,
         plan: plan.map((v, i) => o.plan[i] || v),
         stays: [...o.stays.filter((s) => s.name || s.url), ...(p.stays || []).filter((s) => !o.stays.some((x) => x.name === s.name)).map((s) => ({ name: s.name, url: '' }))].concat(o.stays.some((s) => s.name || s.url) || p.stays?.length ? [] : [{ name: '', url: '' }]),
         cost: o.cost === '' && twd ? twd : o.cost
       }))
-      setFileMsg(`已帶入：${p.name ? `名稱、` : ''}日期、行程 ${plan.filter(Boolean).length} 天、住宿 ${(p.stays || []).length} 間${twd ? '、花費' : ''}。地點請自己加，存檔前可以再修改。`)
+      setFileMsg(`已帶入：${p.name ? `名稱、` : ''}日期、行程 ${plan.filter(Boolean).length} 天、住宿 ${(p.stays || []).length} 間${twd ? `、花費約 ${nt(twd)}（外幣用今天的匯率換算）` : ''}。地點請自己加，存檔前可以再修改。`)
     } catch (err) { setFileMsg(err?.message?.includes('次數') ? err.message : '沒有讀到內容，請換一個檔案，或直接手動填寫。') }
     setStage('')
   }
