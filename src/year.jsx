@@ -9,6 +9,7 @@ import { useFamilyPeople, tripPeople } from './family.js'
 import { byCode } from './countries.js'
 import { readTripFiles, ACCEPT } from './fileimport.js'
 import { useCount, DAILY_LIMIT } from './ai.jsx'
+import { YearMovie } from './movie.jsx'
 
 /* ================= 年度紀錄 ================= */
 
@@ -151,6 +152,7 @@ export function YearPage({ user, year }) {
           <div><b>{nt(total)}</b><span>大約花費</span></div>
         </div>
       )}
+      {sorted.length > 0 && <a className="btn primary review-btn top" href={`#/year/${y}/review`}><Icon name="chart" size={16} />{y} 整年回顧</a>}
 
       <main className="stack gap10">
         {sorted.map((x) => <YearCard key={x.id} x={x} onOpen={() => setViewing(x.id)} />)}
@@ -158,7 +160,6 @@ export function YearPage({ user, year }) {
           <button className="link-btn small center-text" onClick={() => setShowHidden(!showHidden)}>{showHidden ? '收起' : `已隱藏 ${hidden.length} 趟出國旅程`}</button>
         )}
         {showHidden && hidden.map((x) => <YearCard key={x.id} x={x} onOpen={() => setViewing(x.id)} />)}
-        {sorted.length > 0 && <a className="btn primary review-btn" href={`#/year/${y}/review`}><Icon name="chart" size={16} />{y} 整年回顧</a>}
       </main>
 
       {current && <YearView x={current} user={user} onClose={() => setViewing(null)} onEdit={() => { setEditing(current); setViewing(null) }} />}
@@ -563,12 +564,13 @@ export function YearReview({ year }) {
   const asc = sorted.slice().reverse()
   const [photos, setPhotos] = useState(null)
   const [open, setOpen] = useState(-1)
+  const [movie, setMovie] = useState(false)
   // 照片牆：把每一趟的照片讀進來
   useEffect(() => {
     if (loading) return
     let alive = true
     Promise.all(asc.filter((x) => x.photoCount > 0).map((x) =>
-      getDocs(collection(db, 'yearlog', x.id, 'photos')).then((q) => q.docs.map((d) => ({ id: d.id, ...d.data(), trip: x.title, start: x.startDate }))
+      getDocs(collection(db, 'yearlog', x.id, 'photos')).then((q) => q.docs.map((d) => ({ id: d.id, ...d.data(), eid: x.id, trip: x.title, start: x.startDate }))
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))).catch(() => [])
     )).then((r) => alive && setPhotos(r.flat()))
     return () => { alive = false }
@@ -599,6 +601,12 @@ export function YearReview({ year }) {
         <div className="eyebrow">全家的出遊紀錄</div>
         <h1>{y} 整年回顧</h1>
       </header>
+      {asc.length > 0 && (
+        <button className="btn primary movie-btn no-print" disabled={!photos} onClick={() => setMovie(true)}>
+          <Icon name="film" size={18} />{photos ? '播放回顧影片' : '照片讀取中…'}
+        </button>
+      )}
+      {movie && photos && <YearMovie year={y} entries={asc} photos={photos} onClose={() => setMovie(false)} />}
 
       {asc.length === 0 ? (
         <div className="empty"><p>{y} 年還沒有紀錄。</p><a className="btn" href={`#/year/${y}`}>回到 {y} 年</a></div>

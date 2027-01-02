@@ -421,6 +421,19 @@ details summary { cursor: pointer; padding: 6px 0; }
 /* 整年回顧 */
 .pin.abroad { background: #fff; color: #1F2937; border-color: #1F2937; }
 .review-btn { margin-top: 6px; }
+.review-btn.top { display: flex; margin: 0 0 14px; }
+.movie-btn { width: 100%; margin: 0 0 14px; padding: 14px; font-size: 16px; }
+.movie { position: fixed; inset: 0; z-index: 200; background: #000; display: flex; align-items: center; justify-content: center; }
+.movie-canvas { width: 100vw; height: 100vh; object-fit: contain; display: block; }
+.movie-msg { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; color: #fff; font-size: 15px; }
+.movie-bar { position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(720px, calc(100vw - 24px)); display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 16px; background: rgba(20,20,20,0.72); color: #fff; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.movie-bar .icon-btn { color: #fff; }
+.movie-bar.rec { justify-content: center; gap: 10px; font-size: 14px; padding: 10px 14px; }
+.movie-progress { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.25); overflow: hidden; }
+.movie-progress i { display: block; height: 100%; background: #fff; }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #F04438; animation: recblink 1s infinite; }
+@keyframes recblink { 50% { opacity: 0.3; } }
+.movie-preview { width: 100%; border-radius: 12px; background: #000; }
 .back-link { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: none; font-size: 14px; padding: 6px 0; }
 .review-title { padding: 10px 4px 16px; }
 .review-total { display: flex; flex-direction: column; align-items: center; padding: 6px 0 10px; }
